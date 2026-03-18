@@ -144,6 +144,20 @@ export default class Status extends React.Component {
     }
   }
 
+  submitCaptivePortalForm = (formRef) => {
+    const {setLoading} = this.context;
+    try {
+      checkMixedContent(formRef.current.action);
+      formRef.current.submit();
+      return true;
+    } catch (error) {
+      setLoading(false);
+      toast.error(`Security/Network Error: ${error.message}`);
+      console.error("Mixed Content Exception:", error);
+      return false;
+    }
+  };
+
   async componentDidMount() {
     const {
       cookies,
@@ -333,14 +347,7 @@ export default class Status extends React.Component {
           cookies,
         );
         this.notifyCpLogin(userData);
-        try {
-          checkMixedContent(this.loginFormRef.current.action);
-          this.loginFormRef.current.submit();
-        } catch (error) {
-          setLoading(false);
-          toast.error(`Security/Network Error: ${error.message}`);
-          console.error("Mixed Content Exception:", error);
-        }
+        this.submitCaptivePortalForm(this.loginFormRef);
       } else if (!shouldLogin) {
         // If the user is already logged in, we need to handle the
         // the response from the captive portal.
@@ -743,20 +750,7 @@ export default class Status extends React.Component {
             true,
             cookies,
           );
-        }
-        storeValue(
-          captivePortalSyncAuth,
-          `${orgSlug}_logoutFormSubmitted`,
-          true,
-          cookies,
-        );
-        try {
-          checkMixedContent(this.logoutFormRef.current.action);
-          this.logoutFormRef.current.submit();
-        } catch (error) {
-          setLoading(false);
-          toast.error(`Security/Network Error: ${error.message}`);
-          console.error("Mixed Content Exception:", error);
+          this.submitCaptivePortalForm(this.logoutFormRef);
         }
         return;
       }
@@ -1083,13 +1077,7 @@ export default class Status extends React.Component {
     });
     const {setLoading} = this.context;
     if (this.logoutFormRef && this.logoutFormRef.current) {
-      try {
-        checkMixedContent(this.logoutFormRef.current.action);
-        this.logoutFormRef.current.submit();
-      } catch (error) {
-        setLoading(false);
-        toast.error(`Security/Network Error: ${error.message}`);
-        console.error("Mixed Content Exception:", error);
+      if (!this.submitCaptivePortalForm(this.logoutFormRef)) {
         return;
       }
     }
