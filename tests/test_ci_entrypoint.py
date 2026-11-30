@@ -117,9 +117,17 @@ class CiEntrypointTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as result:
                     runpy.run_path(str(ROOT / "runtests"), run_name="__main__")
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(
-            " ".join(call.call_args.args[0]),
-            f"{sys.executable} -m unittest discover -s tests -p test_ci_installer.py",
+        call.assert_called_once_with(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                "tests",
+                "-p",
+                "test_ci_installer.py",
+            ]
         )
 
     def test_extra_test_failure_is_reported(self):
