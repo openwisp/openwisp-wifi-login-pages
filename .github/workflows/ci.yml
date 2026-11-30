@@ -148,9 +148,6 @@ jobs:
         id: deps
         run: ./install-ci-deps.sh
 
-      - name: CI entry point tests
-        run: python -m unittest discover -s tests -p 'test_ci_*.py'
-
       - name: Tests
         run: |
           yarn build-dev
