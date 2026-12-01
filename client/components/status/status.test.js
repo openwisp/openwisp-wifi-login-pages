@@ -1,6 +1,8 @@
 /* eslint-disable prefer-promise-reject-errors */
 import axios from "axios";
-import {shallow} from "enzyme";
+import {mount, shallow} from "enzyme";
+import {Provider} from "react-redux";
+import {MemoryRouter} from "react-router-dom";
 import PropTypes from "prop-types";
 import React from "react";
 import {Cookies} from "react-cookie";
@@ -17,6 +19,8 @@ import Status from "./status";
 import validateToken from "../../utils/validate-token";
 import {initialState} from "../../reducers/organization";
 import Modal from "../../utils/modal";
+import Loader from "../../utils/loader";
+import LoadingContext from "../../utils/loading-context";
 import {
   beginContinuation,
   bindContinuation,
@@ -1209,9 +1213,11 @@ describe("<Status /> interactions", () => {
   it("test postMessage event listener firing", async () => {
     props = createTestProps();
     const events = {};
-    window.addEventListener = jest.fn((event, callback) => {
-      events[event] = callback;
-    });
+    jest
+      .spyOn(window, "addEventListener")
+      .mockImplementation((event, callback) => {
+        events[event] = callback;
+      });
     wrapper = shallow(<Status {...props} />, {
       context: {setLoading: jest.fn()},
       disableLifecycleMethods: true,
@@ -4375,6 +4381,327 @@ describe("<Status /> interactions", () => {
       ...prop.userData,
       payment_url: "https://account.openwisp.io/payment/123",
     });
+  });
+});
+
+describe("<Status /> top-up and plan upgrades", () => {
+  let wrapper;
+
+  beforeEach(() => {
+    Status.contextTypes = {
+      setLoading: PropTypes.func,
+      getLoading: PropTypes.func,
+    };
+    validateToken.mockClear();
+    loadTranslation("en", "default");
+  });
+
+  afterEach(() => {
+    axios.mockReset();
+    jest.resetAllMocks();
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it("shows an empty state when no top-up plans are available", async () => {
+    validateToken.mockReturnValue(true);
+    const errorToast = jest.spyOn(toast, "error");
+    axios
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}})
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}})
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          checks: [],
+          plan: {name: "Free", is_free: true, active: true},
+        },
+        headers: {},
+      })
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}});
+    const prop = createTestProps();
+    prop.isAuthenticated = true;
+    prop.settings.subscriptions = true;
+    wrapper = shallow(<Status {...prop} />, {
+      context: {setLoading: jest.fn()},
+    });
+    await tick();
+    wrapper.find("#plan-upgrade-btn").simulate("click");
+    await tick();
+
+    expect(errorToast).not.toHaveBeenCalled();
+    const upgradeModal = wrapper.find("#upgrade-plan-modal");
+    expect(upgradeModal).toHaveLength(1);
+    expect(upgradeModal.prop("active")).toBe(true);
+    const modalWrapper = upgradeModal.shallow();
+    expect(modalWrapper.find(".upgrade-plans-empty").text()).toBe(
+      t`NO_TOP_UP_PLANS`,
+    );
+    expect(modalWrapper.find(Loader).exists()).toBe(false);
+    expect(modalWrapper.find(".plans").exists()).toBe(false);
+    expect(modalWrapper.find(".upgrade-plans-error").exists()).toBe(false);
+
+    const callsBeforeClose = axios.mock.calls.length;
+    modalWrapper.find(".modal-close-btn").simulate("click");
+    expect(wrapper.state("upgradePlanModalActive")).toBe(false);
+    expect(axios).toHaveBeenCalledTimes(callsBeforeClose);
+  });
+
+  it("shows an empty state when only free plans are returned", async () => {
+    validateToken.mockReturnValue(true);
+    const errorToast = jest.spyOn(toast, "error");
+    axios
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}})
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}})
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          checks: [],
+          plan: {name: "Free", is_free: true, active: true},
+        },
+        headers: {},
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: [
+          {
+            id: "free-plan",
+            plan: "Free",
+            pricing: "per month",
+            plan_description: "Free plan",
+            currency: "EUR",
+            price: "0.00",
+          },
+        ],
+        headers: {},
+      });
+    const prop = createTestProps();
+    prop.isAuthenticated = true;
+    prop.settings.subscriptions = true;
+    wrapper = shallow(<Status {...prop} />, {
+      context: {setLoading: jest.fn()},
+    });
+    await tick();
+    wrapper.find("#plan-upgrade-btn").simulate("click");
+    await tick();
+
+    expect(wrapper.state("upgradePlans")).toEqual([]);
+    expect(errorToast).not.toHaveBeenCalled();
+    const upgradeModal = wrapper.find("#upgrade-plan-modal");
+    expect(upgradeModal.prop("active")).toBe(true);
+    const modalWrapper = upgradeModal.shallow();
+    expect(modalWrapper.find(".upgrade-plans-empty").text()).toBe(
+      t`NO_TOP_UP_PLANS`,
+    );
+    expect(modalWrapper.find(Loader).exists()).toBe(false);
+    expect(modalWrapper.find(".plans").exists()).toBe(false);
+    expect(modalWrapper.find(".upgrade-plans-error").exists()).toBe(false);
+  });
+
+  it("shows an error state instead of the empty state when fetching plans fails and allows retry", async () => {
+    validateToken.mockReturnValue(true);
+    const errorToast = jest.spyOn(toast, "error");
+    axios
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}})
+      .mockResolvedValueOnce({status: 200, data: [], headers: {}})
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          checks: [],
+          plan: {name: "Free", is_free: true, active: true},
+        },
+        headers: {},
+      })
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce({
+        status: 200,
+        data: [
+          {
+            id: "paid-plan",
+            plan: "Premium",
+            pricing: "per month (0 days)",
+            plan_description: "Unlimited",
+            currency: "EUR",
+            price: "1.99",
+          },
+        ],
+        headers: {},
+      });
+    const prop = createTestProps();
+    prop.isAuthenticated = true;
+    prop.settings.subscriptions = true;
+    wrapper = shallow(<Status {...prop} />, {
+      context: {setLoading: jest.fn()},
+    });
+    await tick();
+    wrapper.find("#plan-upgrade-btn").simulate("click");
+    await tick();
+
+    expect(errorToast).toHaveBeenCalledWith(t`ERR_OCCUR`);
+    let modalWrapper = wrapper.find("#upgrade-plan-modal").shallow();
+    expect(modalWrapper.find(".upgrade-plans-error").exists()).toBe(true);
+    expect(modalWrapper.find(".upgrade-plans-error p").text()).toBe(
+      t`PLANS_FETCH_ERR`,
+    );
+    expect(modalWrapper.find(".upgrade-plans-empty").exists()).toBe(false);
+    expect(modalWrapper.find(Loader).exists()).toBe(false);
+
+    modalWrapper.find(".upgrade-plans-error button").simulate("click");
+    await tick();
+    modalWrapper = wrapper.find("#upgrade-plan-modal").shallow();
+    expect(modalWrapper.find(".upgrade-plans-error").exists()).toBe(false);
+    expect(modalWrapper.find(".plans").exists()).toBe(true);
+    expect(modalWrapper.find("#radio0").exists()).toBe(true);
+  });
+
+  it("allows retrying the same plan via radio input click after an upgrade error", async () => {
+    validateToken.mockReturnValue(true);
+    const errorToast = jest.spyOn(toast, "error");
+    const successToast = jest.spyOn(toast, "success");
+    let upgradeAttempts = 0;
+    axios.mockImplementation((config) => {
+      if (config.url.includes("/plan/upgrade")) {
+        upgradeAttempts += 1;
+        if (upgradeAttempts === 1) {
+          return Promise.reject({
+            response: {
+              status: 400,
+              statusText: "BAD_REQUEST",
+              data: {
+                plan_pricing: ["This plan requires billing info."],
+              },
+            },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          statusText: "OK",
+          data: {
+            payment_url: "https://account.openwisp.io/payment/123",
+          },
+        });
+      }
+      if (config.url.endsWith("/plan/")) {
+        return Promise.resolve({
+          status: 200,
+          data: [
+            {
+              id: "paid-1",
+              plan: "Premium",
+              pricing: "per month (0 days)",
+              plan_description: "Unlimited time and traffic",
+              currency: "EUR",
+              price: "1.99",
+            },
+          ],
+          headers: {},
+        });
+      }
+      if (config.url.includes("/account/usage")) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            checks: [],
+            plan: {name: "Free", is_free: true, active: true},
+          },
+          headers: {},
+        });
+      }
+      return Promise.resolve({status: 200, data: [], headers: {}});
+    });
+
+    const prop = createTestProps({
+      userData: {...responseData},
+      isAuthenticated: true,
+    });
+    prop.settings.subscriptions = true;
+    const storeState = {
+      organization: {
+        configuration: {
+          ...defaultConfig,
+          components: {
+            ...defaultConfig.components,
+            contact_page: {},
+          },
+          slug: prop.orgSlug,
+          isAuthenticated: prop.isAuthenticated,
+          userData: prop.userData,
+        },
+      },
+      language: prop.language,
+    };
+    const mockedStore = {
+      subscribe: () => () => {},
+      dispatch: () => {},
+      getState: () => storeState,
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const prevContextTypes = Status.contextTypes;
+    Status.contextTypes = undefined;
+    let mounted;
+    try {
+      mounted = mount(
+        <Provider store={mockedStore}>
+          <MemoryRouter
+            future={{v7_startTransition: true, v7_relativeSplatPath: true}}
+          >
+            <LoadingContext.Provider
+              value={{setLoading: jest.fn(), getLoading: jest.fn()}}
+            >
+              <Status {...prop} />
+            </LoadingContext.Provider>
+          </MemoryRouter>
+        </Provider>,
+        {attachTo: container},
+      );
+      await tick();
+      mounted.update();
+
+      const upgradeBtn = container.querySelector("#plan-upgrade-btn");
+      expect(upgradeBtn).not.toBeNull();
+      upgradeBtn.click();
+      await tick();
+      mounted.update();
+
+      const radio = container.querySelector("#radio0");
+      expect(radio).not.toBeNull();
+      expect(radio.checked).toBe(false);
+
+      radio.click();
+      await tick();
+      mounted.update();
+
+      expect(upgradeAttempts).toBe(1);
+      expect(errorToast).toHaveBeenCalledWith(t`ERR_OCCUR`);
+      expect(radio.checked).toBe(false);
+      expect(prop.navigate).not.toHaveBeenCalled();
+
+      radio.click();
+      await tick();
+      mounted.update();
+
+      expect(upgradeAttempts).toBe(2);
+      expect(successToast).toHaveBeenCalledWith(
+        t`SUCCESS_UPGRADE_PLAN`,
+        expect.any(Object),
+      );
+      expect(prop.setUserData).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payment_url: "https://account.openwisp.io/payment/123",
+        }),
+      );
+      expect(prop.navigate).toHaveBeenCalledWith(
+        `/${prop.orgSlug}/payment/draft`,
+      );
+    } finally {
+      Status.contextTypes = prevContextTypes;
+      if (mounted) {
+        mounted.unmount();
+      }
+      container.remove();
+    }
   });
 });
 

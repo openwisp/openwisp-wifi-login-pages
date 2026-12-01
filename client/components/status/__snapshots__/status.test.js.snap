@@ -1239,6 +1239,7 @@ exports[`<Status /> interactions subscriptions: should show upgrade option when 
             className="plan"
           >
             <input
+              checked={false}
               id="radio0"
               name="plan_selection"
               onChange={[Function]}
@@ -1270,6 +1271,7 @@ exports[`<Status /> interactions subscriptions: should show upgrade option when 
             className="plan"
           >
             <input
+              checked={false}
               id="radio1"
               name="plan_selection"
               onChange={[Function]}
@@ -1947,6 +1949,7 @@ exports[`<Status /> interactions subscriptions: should show upgrade option when 
             className="plan"
           >
             <input
+              checked={false}
               id="radio0"
               name="plan_selection"
               onChange={[Function]}
@@ -1978,6 +1981,7 @@ exports[`<Status /> interactions subscriptions: should show upgrade option when 
             className="plan"
           >
             <input
+              checked={false}
               id="radio1"
               name="plan_selection"
               onChange={[Function]}

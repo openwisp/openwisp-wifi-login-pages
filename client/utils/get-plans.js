@@ -12,7 +12,7 @@ const getPlans = async (
   failureCallback,
 ) => {
   const plansUrl = plansApiUrl.replace("{orgSlug}", orgSlug);
-  axios({
+  return axios({
     method: "get",
     headers: {
       "content-type": "application/x-www-form-urlencoded",

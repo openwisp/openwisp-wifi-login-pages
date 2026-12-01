@@ -779,3 +779,7 @@ msgstr "Verfolgen Sie, wie viel Zeit und Daten Sie genutzt haben"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Nutzungslimits werden zurückgesetzt in"
+
+#: client/components/status/status.js:1618
+msgid "NO_TOP_UP_PLANS"
+msgstr "Derzeit sind keine Aufladepläne verfügbar."

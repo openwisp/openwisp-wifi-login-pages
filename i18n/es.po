@@ -787,3 +787,7 @@ msgstr "Controla cuánto tiempo y datos has usado"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Los límites de uso se restablecen en"
+
+#: client/components/status/status.js:1618
+msgid "NO_TOP_UP_PLANS"
+msgstr "No hay planes de recarga disponibles en este momento."

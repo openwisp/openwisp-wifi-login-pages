@@ -787,3 +787,7 @@ msgstr "Отслеживайте, сколько времени и данных 
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Лимиты использования сбросятся через"
+
+#: client/components/status/status.js:1618
+msgid "NO_TOP_UP_PLANS"
+msgstr "В настоящее время нет доступных тарифов для пополнения."

@@ -782,3 +782,7 @@ msgstr "Controle trop timp e dâts che tu âs doprât"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "I limits dal ûs si azerin tra"
+
+#: client/components/status/status.js:1618
+msgid "NO_TOP_UP_PLANS"
+msgstr "Al moment no son disponibii plans di ricjarie."

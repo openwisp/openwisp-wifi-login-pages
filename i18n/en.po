@@ -781,3 +781,7 @@ msgstr "Track how much time and data you've used"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Usage limits reset in"
+
+#: client/components/status/status.js:1618
+msgid "NO_TOP_UP_PLANS"
+msgstr "No top-up plans are currently available."

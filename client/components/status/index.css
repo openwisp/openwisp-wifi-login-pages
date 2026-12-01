@@ -107,6 +107,13 @@ progress + p.progress {
 #status .plan:hover {
   border: 1px solid #464646 !important;
 }
+#status .upgrade-plans-empty,
+#status .upgrade-plans-error p {
+  margin: 0;
+}
+#status .upgrade-plans-error .button {
+  margin-top: 15px;
+}
 
 .usage-overview {
   margin: 0 0 15px;

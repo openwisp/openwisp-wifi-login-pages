@@ -117,6 +117,11 @@ export default class Status extends React.Component {
       userPlan: {},
       upgradePlanModalActive: false,
       upgradePlans: [],
+      upgradePlansLoading: false,
+      upgradePlansError: false,
+      upgradePlansFetched: false,
+      selectedUpgradePlan: null,
+      upgradingPlan: false,
       warningMessage: null,
       showUpgradeBtn: true,
     };
@@ -126,6 +131,7 @@ export default class Status extends React.Component {
     this.getUserRadiusSessions = this.getUserRadiusSessions.bind(this);
     this.getUserRadiusUsage = this.getUserRadiusUsage.bind(this);
     this.getPlansSuccessCallback = this.getPlansSuccessCallback.bind(this);
+    this.getPlansFailureCallback = this.getPlansFailureCallback.bind(this);
     this.upgradeUserPlan = this.upgradeUserPlan.bind(this);
     this.handleSessionLogout = this.handleSessionLogout.bind(this);
     this.fetchMoreSessions = this.fetchMoreSessions.bind(this);
@@ -601,8 +607,26 @@ export default class Status extends React.Component {
   }
 
   getPlansSuccessCallback(plans) {
+    const upgradePlans = Array.isArray(plans)
+      ? plans.filter(
+          (plan) =>
+            plan && (plan.price === undefined || Number(plan.price) > 0),
+        )
+      : [];
     this.setStateSafe({
-      upgradePlans: plans.filter((plan) => plan.price !== "0.00"),
+      upgradePlans,
+      upgradePlansLoading: false,
+      upgradePlansError: false,
+      upgradePlansFetched: true,
+    });
+  }
+
+  getPlansFailureCallback() {
+    this.setStateSafe({
+      upgradePlans: [],
+      upgradePlansLoading: false,
+      upgradePlansError: true,
+      upgradePlansFetched: true,
     });
   }
 
@@ -616,15 +640,19 @@ export default class Status extends React.Component {
       setUserData,
       settings,
     } = this.props;
+    const {upgradePlans, upgradingPlan} = this.state;
+    const planIndex = event.target.value;
+    const selectedPlan = upgradePlans[planIndex];
+    if (!selectedPlan || upgradingPlan) {
+      return undefined;
+    }
     const auth_token = cookies.get(`${orgSlug}_auth_token`);
-    const {upgradePlans} = this.state;
     handleSession(orgSlug, auth_token, cookies);
-    return upgradePlan(
-      orgSlug,
-      upgradePlans[event.target.value].id,
-      userData.auth_token,
-      language,
-    )
+    this.setStateSafe({
+      selectedUpgradePlan: planIndex,
+      upgradingPlan: true,
+    });
+    return upgradePlan(orgSlug, selectedPlan.id, userData.auth_token, language)
       .then((response) => {
         toast.success(t`SUCCESS_UPGRADE_PLAN`, {
           onOpen: () => toast.dismiss(mainToastId),
@@ -635,6 +663,7 @@ export default class Status extends React.Component {
           // Token consumed by portal login; clear so validateToken refetches one
           radius_user_token: undefined,
         };
+        this.setStateSafe({upgradingPlan: false});
         setUserData(nextUserData);
         navigate(getPaymentRoute(orgSlug, nextUserData, settings));
       })
@@ -642,6 +671,10 @@ export default class Status extends React.Component {
         const errorText = getErrorText(error, t`ERR_OCCUR`);
         toast.error(errorText);
         logError(error, "Error while upgrading plan");
+        this.setStateSafe({
+          selectedUpgradePlan: null,
+          upgradingPlan: false,
+        });
       });
   }
 
@@ -1049,12 +1082,33 @@ export default class Status extends React.Component {
     this.setStateSafe({modalActive: !modalActive});
   };
 
-  toggleUpgradePlanModal = async () => {
+  fetchUpgradePlans = async () => {
     const {orgSlug, language} = this.props;
+    this.setStateSafe({
+      upgradePlansLoading: true,
+      upgradePlansError: false,
+    });
+    await getPlans(
+      orgSlug,
+      language,
+      this.getPlansSuccessCallback,
+      this.getPlansFailureCallback,
+    );
+  };
+
+  toggleUpgradePlanModal = async () => {
     const {upgradePlanModalActive, upgradePlans} = this.state;
-    this.setStateSafe({upgradePlanModalActive: !upgradePlanModalActive});
+    const nextActive = !upgradePlanModalActive;
+    if (!nextActive) {
+      this.setStateSafe({
+        upgradePlanModalActive: false,
+        selectedUpgradePlan: null,
+      });
+      return;
+    }
+    this.setStateSafe({upgradePlanModalActive: true});
     if (!upgradePlans.length) {
-      await getPlans(orgSlug, language, this.getPlansSuccessCallback);
+      await this.fetchUpgradePlans();
     }
   };
 
@@ -1521,6 +1575,45 @@ export default class Status extends React.Component {
     </div>
   );
 
+  renderUpgradePlanModalContent = () => {
+    const {defaultLanguage} = this.props;
+    const {
+      upgradePlans,
+      upgradePlansLoading,
+      upgradePlansError,
+      selectedUpgradePlan,
+    } = this.state;
+    if (upgradePlansLoading) {
+      return <>{this.getSpinner()}</>;
+    }
+    if (upgradePlansError) {
+      return (
+        <div className="upgrade-plans-error">
+          <p>{t`PLANS_FETCH_ERR`}</p>
+          <button
+            type="button"
+            className="button partial"
+            onClick={this.fetchUpgradePlans}
+          >
+            {t`RETRY`}
+          </button>
+        </div>
+      );
+    }
+    if (upgradePlans.length > 0) {
+      return getPlanSelection(
+        defaultLanguage,
+        upgradePlans,
+        selectedUpgradePlan,
+        this.upgradeUserPlan,
+        undefined,
+        undefined,
+        true,
+      );
+    }
+    return <p className="upgrade-plans-empty">{t`NO_TOP_UP_PLANS`}</p>;
+  };
+
   render() {
     const {
       statusPage,
@@ -1534,7 +1627,6 @@ export default class Status extends React.Component {
       internetMode,
       planExhausted,
       settings,
-      defaultLanguage,
     } = this.props;
     const radialUsageDisplay = ["disabled", "small"].includes(
       statusPage.radial_usage_display,
@@ -1558,6 +1650,8 @@ export default class Status extends React.Component {
       radiusUsageSpinner,
       upgradePlanModalActive,
       upgradePlans,
+      upgradePlansError,
+      upgradePlansFetched,
       showUpgradeBtn,
       warningMessage,
       modalActive,
@@ -1594,25 +1688,21 @@ export default class Status extends React.Component {
           content={<p className="message">{t`LOGOUT_MODAL_CONTENT`}</p>}
         />
         <div className="container content flex-wrapper" id="status">
-          {settings.subscriptions && upgradePlans.length > 0 && (
-            <InfoModal
-              id="upgrade-plan-modal"
-              active={upgradePlanModalActive}
-              toggleModal={this.toggleUpgradePlanModal}
-              handleResponse={() => {}}
-              isConfirmationDialog={false}
-              isScrollable
-              content={
-                (upgradePlans.length &&
-                  getPlanSelection(
-                    defaultLanguage,
-                    upgradePlans,
-                    null,
-                    this.upgradeUserPlan,
-                  )) || <>{this.getSpinner()}</>
-              }
-            />
-          )}
+          {settings.subscriptions &&
+            (upgradePlanModalActive ||
+              upgradePlans.length > 0 ||
+              upgradePlansFetched ||
+              upgradePlansError) && (
+              <InfoModal
+                id="upgrade-plan-modal"
+                active={upgradePlanModalActive}
+                toggleModal={this.toggleUpgradePlanModal}
+                handleResponse={() => {}}
+                isConfirmationDialog={false}
+                isScrollable
+                content={this.renderUpgradePlanModalContent()}
+              />
+            )}
           {(statusPage.radius_usage_enabled || settings.subscriptions) &&
             showUsageOverview &&
             !internetMode && (

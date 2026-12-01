@@ -570,6 +570,10 @@
       "PWD1_PHOLD": {
         "msgid": "PWD1_PHOLD",
         "msgstr": ["Your new password"]
+      },
+      "NO_TOP_UP_PLANS": {
+        "msgid": "NO_TOP_UP_PLANS",
+        "msgstr": ["No top-up plans are currently available."]
       }
     }
   }

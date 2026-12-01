@@ -779,3 +779,7 @@ msgstr "Spremljajte, koliko časa in podatkov ste porabili"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Omejitve porabe se ponastavijo čez"
+
+#: client/components/status/status.js:1618
+msgid "NO_TOP_UP_PLANS"
+msgstr "Trenutno ni na voljo nobenega paketa za polnitev."
