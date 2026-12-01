@@ -5255,11 +5255,11 @@ cosmiconfig@^7.0.0:
     yaml "^1.10.0"
 
 coveralls-next@^6.0.1:
-  version "6.0.1"
-  resolved "https://registry.yarnpkg.com/coveralls-next/-/coveralls-next-6.0.1.tgz#3220b7f81a8472b52a9f0aca400a4eca00b49701"
-  integrity sha512-G0xhUJE9M3OCKf8Xn/cGWrIh4xJI1w7MgJx30HpUfJf6yxyFS1SVGgXtFKmPGb5qEEh4H6oTUk0JQRVjq0ZgDQ==
+  version "6.0.2"
+  resolved "https://registry.yarnpkg.com/coveralls-next/-/coveralls-next-6.0.2.tgz#0afc28460fb7a4f6425071a7ce93b14960ca68f9"
+  integrity sha512-RzaxMFLKyk8p6Rmv4hfNPpLOV16IpraguQGr+BzpPoQUJSFY2ISNPzlsPhq0ogUrz8dAR3P+379ECMjhNqPVWg==
   dependencies:
-    js-yaml "4.1.1"
+    js-yaml "4.2.0"
     lcov-parse "1.0.0"
 
 cross-spawn@^5.1.0, cross-spawn@^6.0.6:
@@ -8365,10 +8365,10 @@ jiti@^2.7.0:
   resolved "https://registry.yarnpkg.com/js-tokens/-/js-tokens-4.0.0.tgz#19203fb59991df98e3a287050d4647cdeaf32499"
   integrity sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==
 
-js-yaml@4.1.1:
-  version "4.1.1"
-  resolved "https://registry.yarnpkg.com/js-yaml/-/js-yaml-4.1.1.tgz#854c292467705b699476e1a2decc0c8a3458806b"
-  integrity sha512-qQKT4zQxXl8lLwBtHMWwaTcGfFOZviOJet3Oy/xmGk2gZH677CJM9EvtfdSkgWcATZhj/55JZ0rmy3myCT5lsA==
+js-yaml@4.2.0:
+  version "4.2.0"
+  resolved "https://registry.yarnpkg.com/js-yaml/-/js-yaml-4.2.0.tgz#2bd9e85682dd91bd469afb809d816043b3d49524"
+  integrity sha512-ePWsvanv0DWuDRsW8dnt+R4jQ31SCRCQ7hhNcPXZPsoBZiemuZNYGf7adZdqX2D86j6rvKp3RpCxVTSb8WQlOw==
   dependencies:
     argparse "^2.0.1"
 
