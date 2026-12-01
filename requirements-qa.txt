@@ -1,1 +1,2 @@
 openwisp-utils[qa] @ https://github.com/openwisp/openwisp-utils/archive/refs/heads/1.4.tar.gz
+PyYAML

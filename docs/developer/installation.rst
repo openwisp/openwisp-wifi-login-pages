@@ -98,17 +98,23 @@ Run tests with:
 
 Pass a unit test file path to run it alone.
 
+To run the test-entry-point checks separately:
+
+.. code-block:: shell
+
+    ./runtests tests/test_ci_entrypoint.py
+
 ES5 Compliance Test
 -------------------
 
 Verifies the production webpack build outputs only ES5-compatible
-JavaScript for compatibility with old browsers. Not included in ``yarn
-test`` because it is slow (runs a full production build). It runs
-automatically in CI. To run it locally:
+JavaScript for compatibility with old browsers. Not included in the
+default test run because it is slow (runs a full production build). It
+runs automatically in CI. To run it locally:
 
 .. code-block:: shell
 
-    yarn test-es5
+    ./runtests --es5
 
 ESM Support in Jest
 -------------------
@@ -184,6 +190,6 @@ can finally run the browser based tests:
 
     export OPENWISP_RADIUS_PATH=<PATH_TO_OPENWISP_RADIUS_DIRECTORY>
     # enable python virtual environment if needed
-    SELENIUM_HEADLESS=1 yarn browser-test
+    SELENIUM_HEADLESS=1 ./runtests --browser
     # run in GUI mode, useful for debugging test failures
-    SELENIUM_HEADLESS=0 yarn browser-test
+    SELENIUM_HEADLESS=0 ./runtests --browser

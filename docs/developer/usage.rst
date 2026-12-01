@@ -19,13 +19,18 @@ List of yarn commands:
     $ yarn server        # Run server
     $ yarn client        # Run client
     $ yarn coveralls     # Run coveralls
-    $ yarn coverage      # Run tests and generate coverage files
     $ yarn lint          # Run ESLint
     $ yarn lint:fix      # Run ESLint with automatically fix problems option
     $ yarn format        # Run formatters to format the code
-    $ yarn test          # Run tests
-    $ yarn browser-test  # Run browser based selenium tests
     $ yarn -- -u         # Update Jest Snapshots
+
+Run tests through ``./runtests``:
+
+.. code-block:: shell
+
+    ./runtests             # Run tests
+    ./runtests --coverage  # Run tests and generate coverage files
+    ./runtests --browser   # Run browser-based Selenium tests
 
 Using Custom Ports
 ------------------
