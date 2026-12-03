@@ -23,4 +23,36 @@ describe("checkMixedContent", () => {
     expect(() => checkMixedContent(null, "https:")).not.toThrow();
     expect(() => checkMixedContent(undefined, "https:")).not.toThrow();
   });
+
+  it("should allow protocol-relative actions on HTTPS pages", () => {
+    expect(() =>
+      checkMixedContent("//example.com/logout", "https:"),
+    ).not.toThrow();
+  });
+
+  it("should detect relative HTTP-like actions against an HTTPS page URL", () => {
+    expect(() =>
+      checkMixedContent("/logout", "https://portal.example/status"),
+    ).not.toThrow();
+    expect(() =>
+      checkMixedContent(
+        "http://example.com/logout",
+        "https://portal.example/status",
+      ),
+    ).toThrow("Mixed Content");
+  });
+
+  it("should preserve relative and empty actions", () => {
+    expect(() => checkMixedContent("", "https:")).not.toThrow();
+    expect(() => checkMixedContent("./portal/logout", "https:")).not.toThrow();
+  });
+
+  it("should resolve HTTP shorthand and reject malformed actions", () => {
+    expect(() => checkMixedContent("http:example.com", "https:")).toThrow(
+      "Mixed Content",
+    );
+    expect(() => checkMixedContent("invalid://[x", "https:")).toThrow(
+      "Invalid captive portal form action URL",
+    );
+  });
 });

@@ -144,16 +144,21 @@ export default class Status extends React.Component {
     }
   }
 
-  submitCaptivePortalForm = (formRef) => {
+  submitCaptivePortalForm = (
+    formRef,
+    pageProtocol = window.location.protocol,
+  ) => {
     const {setLoading} = this.context;
     try {
-      checkMixedContent(formRef.current.action);
+      checkMixedContent(formRef.current.action, pageProtocol);
       formRef.current.submit();
       return true;
     } catch (error) {
       setLoading(false);
-      toast.error(`Security/Network Error: ${error.message}`);
-      console.error("Mixed Content Exception:", error);
+      const message = error.message.includes("Mixed Content")
+        ? error.message
+        : "Security/Network Error: Unable to submit the captive portal form. Check your connection and try again.";
+      toast.error(message);
       return false;
     }
   };
@@ -347,7 +352,16 @@ export default class Status extends React.Component {
           cookies,
         );
         this.notifyCpLogin(userData);
-        this.submitCaptivePortalForm(this.loginFormRef);
+        const submitted = this.submitCaptivePortalForm(this.loginFormRef);
+        if (!submitted) {
+          storeValue(
+            captivePortalSyncAuth,
+            `${orgSlug}_mustLogin`,
+            true,
+            cookies,
+          );
+          setUserData({...userData, mustLogin: true});
+        }
       } else if (!shouldLogin) {
         // If the user is already logged in, we need to handle the
         // the response from the captive portal.
@@ -716,6 +730,7 @@ export default class Status extends React.Component {
       logout,
       cookies,
       setUserData,
+      userData,
       internetMode,
       captivePortalSyncAuth,
     } = this.props;
@@ -750,7 +765,28 @@ export default class Status extends React.Component {
             true,
             cookies,
           );
-          this.submitCaptivePortalForm(this.logoutFormRef);
+        }
+        const submitted = this.submitCaptivePortalForm(this.logoutFormRef);
+        if (submitted) {
+          storeValue(
+            captivePortalSyncAuth,
+            `${orgSlug}_logoutFormSubmitted`,
+            true,
+            cookies,
+          );
+        } else {
+          clearStoredValue(`${orgSlug}_mustLogout`, cookies);
+          clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
+          clearStoredValue(`${orgSlug}_captivePortalLogoutOnly`, cookies);
+          this.captivePortalLogoutOnly = false;
+          this.repeatLogin = false;
+          this.setStateSafe({loggedOut: false});
+          setUserData({
+            ...userData,
+            mustLogout: undefined,
+            repeatLogin: undefined,
+            captivePortalLogoutOnly: undefined,
+          });
         }
         return;
       }
@@ -758,7 +794,6 @@ export default class Status extends React.Component {
 
     if (repeatLogin) {
       // no portal session to log out, so just log in again
-      const {userData} = this.props;
       this.repeatLogin = false;
       // Prevent logout flags from restarting the flow after synchronous login.
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
@@ -771,7 +806,16 @@ export default class Status extends React.Component {
       });
       if (this.loginFormRef && this.loginFormRef.current) {
         this.notifyCpLogin(userData);
-        this.loginFormRef.current.submit();
+        const submitted = this.submitCaptivePortalForm(this.loginFormRef);
+        if (!submitted) {
+          storeValue(
+            captivePortalSyncAuth,
+            `${orgSlug}_mustLogin`,
+            true,
+            cookies,
+          );
+          setUserData({...userData, mustLogin: true});
+        }
       } else {
         setLoading(false);
       }
@@ -939,7 +983,16 @@ export default class Status extends React.Component {
         setLoading(false);
         if (this.loginFormRef && this.loginFormRef.current) {
           this.notifyCpLogin(userData);
-          this.loginFormRef.current.submit();
+          const submitted = this.submitCaptivePortalForm(this.loginFormRef);
+          if (!submitted) {
+            storeValue(
+              captivePortalSyncAuth,
+              `${orgSlug}_mustLogin`,
+              true,
+              cookies,
+            );
+            setUserData({...userData, mustLogin: true});
+          }
         }
       }, wait_after);
     }
@@ -1068,19 +1121,26 @@ export default class Status extends React.Component {
   };
 
   async handleSessionLogout(session) {
+    const previousState = this.state;
     this.setStateSafe({
       sessionsToLogout: [session],
-      pastSessions: [],
-      activeSessions: [],
       currentPage: 0,
       hasMoreSessions: true,
     });
     const {setLoading} = this.context;
     if (this.logoutFormRef && this.logoutFormRef.current) {
       if (!this.submitCaptivePortalForm(this.logoutFormRef)) {
+        this.setStateSafe({
+          sessionsToLogout: previousState.sessionsToLogout,
+          pastSessions: previousState.pastSessions,
+          activeSessions: previousState.activeSessions,
+          currentPage: previousState.currentPage,
+          hasMoreSessions: previousState.hasMoreSessions,
+        });
         return;
       }
     }
+    this.setStateSafe({pastSessions: [], activeSessions: []});
     setLoading(true);
     await this.getUserPastRadiusSessions();
     await this.getUserActiveRadiusSessions();

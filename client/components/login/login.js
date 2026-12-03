@@ -245,8 +245,10 @@ export default class Login extends React.Component {
       } catch (e) {
         this.dismissWait();
         setLoading(false);
-        toast.error(`Security/Network Error: ${e.message}`);
-        console.error("Mixed Content Exception:", e);
+        const message = e.message.includes("Mixed Content")
+          ? e.message
+          : "Security/Network Error: Unable to submit the captive portal login form. Check your connection and try again.";
+        toast.error(message);
         return false;
       }
     }

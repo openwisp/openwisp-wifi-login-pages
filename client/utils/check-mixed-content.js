@@ -1,15 +1,50 @@
 const checkMixedContent = (
   actionUrl,
-  pageProtocol = window.location.protocol,
+  pageLocation = window.location.protocol,
 ) => {
-  if (
-    pageProtocol === "https:" &&
-    actionUrl &&
-    typeof actionUrl === "string" &&
-    actionUrl.startsWith("http:")
-  ) {
+  if (typeof actionUrl !== "string" || actionUrl.trim() === "") {
+    return;
+  }
+
+  let pageProtocol;
+  let pageBase = window.location.href;
+  if (typeof pageLocation === "string") {
+    if (/^https?:\/\//i.test(pageLocation)) {
+      try {
+        const pageUrl = new URL(pageLocation);
+        pageProtocol = pageUrl.protocol;
+        pageBase = pageUrl.href;
+      } catch {
+        return;
+      }
+    } else if (/^https?:$/i.test(pageLocation)) {
+      pageProtocol = pageLocation.toLowerCase();
+      pageBase = `${pageProtocol}//${window.location.host || "localhost"}${window.location.pathname || "/"}`;
+    } else {
+      try {
+        pageProtocol = new URL(pageLocation, window.location.href).protocol;
+      } catch {
+        return;
+      }
+    }
+  }
+
+  if (!pageProtocol) {
+    pageProtocol = window.location.protocol;
+  }
+
+  let destinationUrl;
+  try {
+    destinationUrl = new URL(actionUrl, pageBase);
+  } catch {
     throw new Error(
-      "Mixed Content: Cannot submit insecure HTTP form from a secure HTTPS page.",
+      "Invalid captive portal form action URL. Configure the captive portal form action to use a valid HTTPS or HTTP URL.",
+    );
+  }
+
+  if (pageProtocol === "https:" && destinationUrl.protocol === "http:") {
+    throw new Error(
+      "Mixed Content: The captive portal form uses HTTP, which is blocked from an HTTPS page. Configure the captive portal form action to use HTTPS.",
     );
   }
 };
