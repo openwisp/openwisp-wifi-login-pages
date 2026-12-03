@@ -49,4 +49,14 @@ const checkMixedContent = (
   }
 };
 
+export const getMixedContentErrorMessage = (error) => {
+  if (error.message.includes("Mixed Content")) {
+    return error.message;
+  }
+  if (error.message.includes("Invalid captive portal form action URL")) {
+    return error.message;
+  }
+  return "Security/Network Error: Unable to submit the captive portal form. Check your connection and try again.";
+};
+
 export default checkMixedContent;

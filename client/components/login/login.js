@@ -41,7 +41,9 @@ import {
 import {storeValue} from "../../utils/synced-storage";
 import {gatewayRoute, requiresInternet} from "../../utils/payment";
 import routes from "../../constants/routes";
-import checkMixedContent from "../../utils/check-mixed-content";
+import checkMixedContent, {
+  getMixedContentErrorMessage,
+} from "../../utils/check-mixed-content";
 
 const PhoneInput = React.lazy(
   () => import(/* webpackChunkName: 'PhoneInput' */ "react-phone-input-2"),
@@ -245,9 +247,8 @@ export default class Login extends React.Component {
       } catch (e) {
         this.dismissWait();
         setLoading(false);
-        const message = e.message.includes("Mixed Content")
-          ? e.message
-          : "Security/Network Error: Unable to submit the captive portal login form. Check your connection and try again.";
+        logError(e, "Mixed Content or Form Submission Error");
+        const message = getMixedContentErrorMessage(e);
         toast.error(message);
         return false;
       }

@@ -44,7 +44,9 @@ import getPlanSelection from "../../utils/get-plan-selection";
 import getPlans from "../../utils/get-plans";
 import {getPaymentRoute, requiresInternet} from "../../utils/payment";
 import upgradePlan from "../../utils/upgrade-plan";
-import checkMixedContent from "../../utils/check-mixed-content";
+import checkMixedContent, {
+  getMixedContentErrorMessage,
+} from "../../utils/check-mixed-content";
 import {
   storeValue,
   resolveStoredValue,
@@ -155,9 +157,8 @@ export default class Status extends React.Component {
       return true;
     } catch (error) {
       setLoading(false);
-      const message = error.message.includes("Mixed Content")
-        ? error.message
-        : "Security/Network Error: Unable to submit the captive portal form. Check your connection and try again.";
+      logError(error, "Mixed Content or Form Submission Error");
+      const message = getMixedContentErrorMessage(error);
       toast.error(message);
       return false;
     }

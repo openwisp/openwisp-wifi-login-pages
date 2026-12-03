@@ -4470,42 +4470,67 @@ describe("<Status /> accounting_swap_octets", () => {
     const mockFormRef = {
       current: {
         action: "http://example.com",
-        submit: () => {
-          throw new Error(
-            "Mixed Content: Cannot submit insecure HTTP form from a secure HTTPS page.",
-          );
-        },
+        submit: jest.fn(),
       },
     };
 
-    const result = wrapper.instance().submitCaptivePortalForm(mockFormRef);
+    const result = wrapper
+      .instance()
+      .submitCaptivePortalForm(mockFormRef, "https:");
 
     expect(result).toBe(false);
+    expect(mockFormRef.current.submit).not.toHaveBeenCalled();
     expect(setLoadingMock).toHaveBeenCalledWith(false);
     expect(toast.error).toHaveBeenCalled();
     expect(toast.error.mock.calls[0][0]).toContain("Mixed Content");
   });
 
-  it("should abort handleSessionLogout if mixed content is detected", async () => {
-    wrapper.instance().logoutFormRef = {
+  it("should abort handleSessionLogout if mixed content is detected and restore session lists", async () => {
+    props = createTestProps();
+    const setLoadingMock = jest.fn();
+    wrapper = shallow(<Status {...props} />, {
+      context: {setLoading: setLoadingMock},
+      disableLifecycleMethods: true,
+    });
+    const status = wrapper.instance();
+
+    const session = {
+      session_id: 1,
+      start_time: "2021-07-08T00:22:28-04:00",
+      stop_time: null,
+      input_octets: 0,
+      output_octets: 0,
+    };
+    status.setState({
+      activeSessions: [session],
+      pastSessions: [],
+      sessionsToLogout: [session],
+    });
+
+    status.logoutFormRef = {
       current: {action: "http://example.com"},
     };
+    jest.spyOn(status, "submitCaptivePortalForm").mockReturnValue(false);
     jest
-      .spyOn(wrapper.instance(), "submitCaptivePortalForm")
-      .mockReturnValue(false);
+      .spyOn(status, "getUserPastRadiusSessions")
+      .mockImplementation(() => Promise.resolve());
     jest
-      .spyOn(wrapper.instance(), "getUserPastRadiusSessions")
+      .spyOn(status, "getUserActiveRadiusSessions")
       .mockImplementation(() => Promise.resolve());
 
-    // Attempt to log out a dummy session
-    await wrapper.instance().handleSessionLogout({id: "dummy-session"});
+    await status.handleSessionLogout(session);
 
-    // Verify that because it returned false, the rest of the function aborted
-    expect(wrapper.instance().getUserPastRadiusSessions).not.toHaveBeenCalled();
+    expect(status.submitCaptivePortalForm).toHaveBeenCalledWith(
+      status.logoutFormRef,
+    );
+    expect(status.getUserPastRadiusSessions).not.toHaveBeenCalled();
+    expect(status.getUserActiveRadiusSessions).not.toHaveBeenCalled();
+    expect(status.state.activeSessions).toEqual([session]);
+    expect(status.state.pastSessions).toEqual([]);
 
-    // Restore spies
-    wrapper.instance().submitCaptivePortalForm.mockRestore();
-    wrapper.instance().getUserPastRadiusSessions.mockRestore();
+    status.submitCaptivePortalForm.mockRestore();
+    status.getUserPastRadiusSessions.mockRestore();
+    status.getUserActiveRadiusSessions.mockRestore();
   });
 });
 
