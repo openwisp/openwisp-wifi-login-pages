@@ -14,10 +14,6 @@ const serverDir = path.join(rootDir, "server");
 const clientConfigsDir = path.join(clientDir, "configs");
 const extraJSFilesDir = path.join(organizationsDir, "js");
 
-// array to store configurations of the organizations
-const clientConfigs = [];
-const serverConfigs = [];
-const organizations = [];
 const defaultConfigFile = path.join(internalConfigDir, "default.yml");
 
 // eslint-disable-next-line consistent-return
@@ -76,17 +72,25 @@ const removeDefaultConfig = () => {
   }
 };
 
+// filename makes YAML errors name the broken file
+const loadYaml = (filePath) =>
+  yaml.load(fs.readFileSync(filePath, "utf-8"), {filename: filePath});
+
 const getConfig = (filePath) => {
   let defaultConfig = {};
   if (fs.existsSync(defaultConfigFile))
-    defaultConfig = removeNullKeys(
-      yaml.load(fs.readFileSync(defaultConfigFile, "utf-8")),
-    );
-  const config = yaml.load(fs.readFileSync(filePath, "utf-8"));
+    defaultConfig = removeNullKeys(loadYaml(defaultConfigFile));
+  const config = loadYaml(filePath);
   return removeNullKeys(merge(defaultConfig, config));
 };
 
-const getModalContent = (config, modalKey, modalName, configDirPath) => {
+const getModalContent = (
+  config,
+  modalKey,
+  modalName,
+  configDirPath,
+  warn = console.warn,
+) => {
   const content = config.client[modalKey];
   if (content) {
     for (const key of Object.keys(content)) {
@@ -95,12 +99,12 @@ const getModalContent = (config, modalKey, modalName, configDirPath) => {
       ) {
         if (!fs.existsSync(`${configDirPath}/server_assets/${content[key]}`)) {
           content[key] = "";
-          console.warn(
+          warn(
             `no such file or directory '${configDirPath}/server_assets/${content[key]}'. ${modalName} content key '${key}' is set null.`,
           );
         }
       } else {
-        console.warn(
+        warn(
           `'${content[key]}' is not a markdown file. ${modalName} content key '${key}' is set null.`,
         );
         content[key] = "";
@@ -110,7 +114,7 @@ const getModalContent = (config, modalKey, modalName, configDirPath) => {
   return content;
 };
 
-const createConfig = (data, configDirPath, radiusSlug = null) => {
+const createConfig = (data, configDirPath, result, radiusSlug = null) => {
   try {
     const config = data;
     // convert markdown to html
@@ -120,6 +124,7 @@ const createConfig = (data, configDirPath, radiusSlug = null) => {
         "privacy_policy",
         "Privacy policy's",
         configDirPath,
+        result.warn,
       );
     }
     if (config.client && config.client.terms_and_conditions) {
@@ -128,6 +133,7 @@ const createConfig = (data, configDirPath, radiusSlug = null) => {
         "terms_and_conditions",
         "Terms and conditions",
         configDirPath,
+        result.warn,
       );
     }
     // extract client config from object
@@ -151,44 +157,65 @@ const createConfig = (data, configDirPath, radiusSlug = null) => {
       serverConfig.radiusSlug = radiusSlug;
     }
 
-    clientConfigs.push(clientConfig);
-    serverConfigs.push(serverConfig);
-    organizations.push({slug: config.slug});
+    result.clientConfigs.push(clientConfig);
+    result.serverConfigs.push(serverConfig);
+    result.organizations.push({slug: config.slug});
+    result.assetDirs.push({slug: config.slug, configDirPath});
+  } catch (err) {
+    result.log(err);
+    result.errors.push(err);
+  }
+};
 
+// Copy only new or changed files (by content), so watchers don't rebuild
+const isOutdated = (src, dest) => {
+  try {
+    const source = fs.statSync(src);
+    if (source.isDirectory()) return true;
+    const copy = fs.statSync(dest);
+    return (
+      copy.size !== source.size ||
+      !fs.readFileSync(src).equals(fs.readFileSync(dest))
+    );
+  } catch (err) {
+    // no copy yet, or an unreadable source (e.g. a broken link): copy it
+    return true;
+  }
+};
+const copyOptions = {overwrite: true, filter: isOutdated};
+
+const copyAssets = ({slug, configDirPath}) => {
+  try {
     // copy client assets
-    const clientAssetsPath = path.resolve(clientDir, "assets", config.slug);
     fse.copySync(
       path.join(configDirPath, "client_assets"),
-      clientAssetsPath,
-      {overwrite: true},
-      (err) => console.log(err),
+      path.resolve(clientDir, "assets", slug),
+      copyOptions,
     );
-
     // copy server assets
-    const serverAssetsPath = path.resolve(serverDir, "assets", config.slug);
     fse.copySync(
       path.join(configDirPath, "server_assets"),
-      serverAssetsPath,
-      {overwrite: true},
-      (err) => console.log(err),
+      path.resolve(serverDir, "assets", slug),
+      copyOptions,
     );
   } catch (err) {
     console.log(err);
   }
 };
 
-const writeConfigurations = () => {
-  const organizationsFile = path.join(clientDir, "organizations.json");
-  const previousSlugs = fs.existsSync(organizationsFile)
-    ? JSON.parse(fs.readFileSync(organizationsFile, "utf-8")).map((o) => o.slug)
-    : [];
-
-  // Reset arrays so re-running this function (e.g. on file-watch re-run) does
-  // not accumulate duplicate entries from previous invocations.
-  clientConfigs.length = 0;
-  serverConfigs.length = 0;
-  organizations.length = 0;
-
+// Reads organizations/ without writing anything.
+// quiet: return problems without printing them (the loader reports them)
+const collectConfigurations = ({quiet = false} = {}) => {
+  const silent = () => {};
+  const result = {
+    clientConfigs: [],
+    serverConfigs: [],
+    organizations: [],
+    assetDirs: [],
+    errors: [],
+    log: quiet ? silent : console.log,
+    warn: quiet ? silent : console.warn,
+  };
   // loop through all the config files
   fs.readdirSync(organizationsDir).forEach((file) => {
     const configDirPath = path.join(organizationsDir, file);
@@ -197,23 +224,20 @@ const writeConfigurations = () => {
       // read document, or log exception on error
       try {
         const config = getConfig(configPath);
-        createConfig(config, configDirPath);
+        createConfig(config, configDirPath, result);
         // variants configurations
         fs.readdirSync(configDirPath).forEach((customFile) => {
           if (
             path.extname(customFile) === ".yml" &&
-            customFile !== `${file}.yml`
+            customFile !== `${file}.yml` &&
+            // skip files left by editors or macOS (".#a.yml", "._a.yml")
+            !customFile.startsWith(".")
           ) {
             try {
               const customConfig = removeNullKeys(
                 merge(
                   getConfig(configPath),
-                  yaml.load(
-                    fs.readFileSync(
-                      path.join(configDirPath, customFile),
-                      "utf-8",
-                    ),
-                  ),
+                  loadYaml(path.join(configDirPath, customFile)),
                 ),
               );
               if (config.slug === customConfig.slug) {
@@ -222,70 +246,70 @@ const writeConfigurations = () => {
                   customFile,
                   path.extname(customFile),
                 )}`;
-                createConfig(customConfig, configDirPath, file);
+                createConfig(customConfig, configDirPath, result, file);
               } else {
                 // for new organization
-                createConfig(customConfig, configDirPath);
+                createConfig(customConfig, configDirPath, result);
               }
             } catch (error) {
-              console.log(error);
+              result.log(error);
+              result.errors.push(error);
             }
           }
         });
-        //
       } catch (error) {
-        console.log(error);
+        result.log(error);
+        result.errors.push(error);
       }
     }
   });
+  return result;
+};
 
-  const currentSlugs = new Set(organizations.map((o) => o.slug));
-  previousSlugs
-    .filter((slug) => !currentSlugs.has(slug))
-    .forEach((slug) => {
-      fs.rmSync(path.resolve(clientDir, "assets", slug), {
-        recursive: true,
-        force: true,
-      });
-      fs.rmSync(path.resolve(serverDir, "assets", slug), {
-        recursive: true,
-        force: true,
-      });
-    });
+// Skip identical files, so webpack and nodemon don't rebuild or restart
+const writeIfChanged = (filePath, content) => {
+  try {
+    if (fs.readFileSync(filePath, "utf-8") === content) return;
+  } catch (err) {
+    // missing file
+  }
+  fs.writeFileSync(filePath, content);
+};
 
-  if (fs.existsSync(clientConfigsDir))
-    fs.rmSync(clientConfigsDir, {recursive: true});
-  if (!fs.existsSync(clientConfigsDir))
-    fs.mkdirSync(clientConfigsDir, {recursive: true});
+// skipOnError (watcher): write nothing while any organization fails to load
+const writeConfigurations = ({skipOnError = false} = {}) => {
+  const {clientConfigs, serverConfigs, organizations, assetDirs, errors} =
+    collectConfigurations();
+  if (errors.length && skipOnError) return {errors};
 
-  clientConfigs.forEach((config) => {
-    // write client configs
-    fs.writeFileSync(
+  assetDirs.forEach(copyAssets);
+
+  // write client configs and remove those of deleted organizations
+  const configFiles = new Map(
+    clientConfigs.map((config) => [
       `${path.join(clientConfigsDir, config.slug)}.json`,
       JSON.stringify(config, null, 2),
-      (error) => {
-        if (error) console.log(error);
-      },
-    );
-  });
+    ]),
+  );
+  fs.mkdirSync(clientConfigsDir, {recursive: true});
+  fs.readdirSync(clientConfigsDir)
+    .map((file) => path.join(clientConfigsDir, file))
+    .filter((file) => !configFiles.has(file))
+    .forEach((file) => fs.rmSync(file, {recursive: true, force: true}));
+  configFiles.forEach((content, file) => writeIfChanged(file, content));
 
   // write organizations
-  fs.writeFileSync(
-    `${clientDir}/organizations.json`,
+  writeIfChanged(
+    path.join(clientDir, "organizations.json"),
     JSON.stringify(organizations, null, 2),
-    (error) => {
-      if (error) console.log(error);
-    },
   );
 
   // write server configs
-  fs.writeFileSync(
-    `${serverDir}/config.json`,
+  writeIfChanged(
+    path.join(serverDir, "config.json"),
     JSON.stringify(serverConfigs, null, 2),
-    (error) => {
-      if (error) console.log(error);
-    },
   );
+  return {errors};
 };
 
 const getExtraJsScripts = () => {
@@ -300,6 +324,11 @@ const getExtraJsScripts = () => {
 writeConfigurations();
 
 module.exports = {
+  clientDir,
+  clientConfigsDir,
+  defaultConfigFile,
+  organizationsDir,
+  collectConfigurations,
   removeDefaultConfig,
   writeConfigurations,
   getExtraJsScripts,
