@@ -157,6 +157,7 @@
   "homepage": "https://github.com/openwisp/openwisp-wifi-login-pages#readme",
   "jest": {
     "testEnvironment": "jsdom",
+    "globalSetup": "<rootDir>/config/build-test-translation.js",
     "setupFilesAfterEnv": [
       "<rootDir>/config/jest.config.js",
       "mock-local-storage"

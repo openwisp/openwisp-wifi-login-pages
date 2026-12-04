@@ -32,6 +32,11 @@ Run tests through ``./runtests``:
     ./runtests --coverage  # Run tests and generate coverage files
     ./runtests --browser   # Run browser-based Selenium tests
 
+Before running suites, Jest generates ``client/test-translation.json``
+from the base English catalog, ``i18n/en.po``, using ``ttag po2json``.
+This also runs when you select a single suite. Edit ``i18n/en.po`` to
+update test translations. Git ignores the generated JSON.
+
 Using Custom Ports
 ------------------
 
