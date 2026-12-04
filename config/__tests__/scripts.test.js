@@ -23,6 +23,8 @@ describe("test and development scripts", () => {
   });
 
   it("preserves existing Node options when starting the client", () => {
-    expect(scripts["client-ready"]).toContain("${NODE_OPTIONS:+ $NODE_OPTIONS}");
+    expect(scripts["client-ready"]).toContain(
+      "${NODE_OPTIONS:+ $NODE_OPTIONS}",
+    );
   });
 });
