@@ -76,7 +76,8 @@ Use the following commands to start the project:
 
 If you need to change these values or any other settings later, you can
 edit the YAML file generated in the ``/organizations`` directory and
-rebuild the project.
+rebuild the project. If ``yarn start`` is running, changes are applied
+automatically.
 
 Removing Sections of Configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
