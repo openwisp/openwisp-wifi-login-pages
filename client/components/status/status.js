@@ -44,6 +44,9 @@ import getPlanSelection from "../../utils/get-plan-selection";
 import getPlans from "../../utils/get-plans";
 import {getPaymentRoute, requiresInternet} from "../../utils/payment";
 import upgradePlan from "../../utils/upgrade-plan";
+import checkMixedContent, {
+  getMixedContentErrorMessage,
+} from "../../utils/check-mixed-content";
 import {
   storeValue,
   resolveStoredValue,
@@ -142,6 +145,24 @@ export default class Status extends React.Component {
       this.setState(state, callback);
     }
   }
+
+  submitCaptivePortalForm = (
+    formRef,
+    pageProtocol = window.location.protocol,
+  ) => {
+    const {setLoading} = this.context;
+    try {
+      checkMixedContent(formRef.current.action, pageProtocol);
+      formRef.current.submit();
+      return true;
+    } catch (error) {
+      setLoading(false);
+      logError(error, "Mixed Content or Form Submission Error");
+      const message = getMixedContentErrorMessage(error);
+      toast.error(message);
+      return false;
+    }
+  };
 
   async componentDidMount() {
     const {
@@ -332,7 +353,16 @@ export default class Status extends React.Component {
           cookies,
         );
         this.notifyCpLogin(userData);
-        this.loginFormRef.current.submit();
+        const submitted = this.submitCaptivePortalForm(this.loginFormRef);
+        if (!submitted) {
+          storeValue(
+            captivePortalSyncAuth,
+            `${orgSlug}_mustLogin`,
+            true,
+            cookies,
+          );
+          setUserData({...userData, mustLogin: true});
+        }
       } else if (!shouldLogin) {
         // If the user is already logged in, we need to handle the
         // the response from the captive portal.
@@ -701,6 +731,7 @@ export default class Status extends React.Component {
       logout,
       cookies,
       setUserData,
+      userData,
       internetMode,
       captivePortalSyncAuth,
     } = this.props;
@@ -736,33 +767,57 @@ export default class Status extends React.Component {
             cookies,
           );
         }
-        storeValue(
-          captivePortalSyncAuth,
-          `${orgSlug}_logoutFormSubmitted`,
-          true,
-          cookies,
-        );
-        this.logoutFormRef.current.submit();
+        const submitted = this.submitCaptivePortalForm(this.logoutFormRef);
+        if (submitted) {
+          storeValue(
+            captivePortalSyncAuth,
+            `${orgSlug}_logoutFormSubmitted`,
+            true,
+            cookies,
+          );
+        } else {
+          clearStoredValue(`${orgSlug}_mustLogout`, cookies);
+          clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
+          clearStoredValue(`${orgSlug}_captivePortalLogoutOnly`, cookies);
+          this.captivePortalLogoutOnly = false;
+          this.repeatLogin = false;
+          this.setStateSafe({loggedOut: false});
+          setUserData({
+            ...userData,
+            mustLogout: undefined,
+            repeatLogin: undefined,
+            captivePortalLogoutOnly: undefined,
+          });
+        }
         return;
       }
     }
 
     if (repeatLogin) {
       // no portal session to log out, so just log in again
-      const {userData} = this.props;
       this.repeatLogin = false;
       // Prevent logout flags from restarting the flow after synchronous login.
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
-      setUserData({
+      const clearedUserData = {
         ...userData,
         mustLogout: undefined,
         repeatLogin: undefined,
-      });
+      };
+      setUserData(clearedUserData);
       if (this.loginFormRef && this.loginFormRef.current) {
         this.notifyCpLogin(userData);
-        this.loginFormRef.current.submit();
+        const submitted = this.submitCaptivePortalForm(this.loginFormRef);
+        if (!submitted) {
+          storeValue(
+            captivePortalSyncAuth,
+            `${orgSlug}_mustLogin`,
+            true,
+            cookies,
+          );
+          setUserData({...clearedUserData, mustLogin: true});
+        }
       } else {
         setLoading(false);
       }
@@ -922,15 +977,25 @@ export default class Status extends React.Component {
       setTimeout(async () => {
         toast.info(t`PLEASE_LOGIN`, {autoClose: 10000});
         const {userData} = this.props;
-        setUserData({
+        const clearedUserData = {
           ...userData,
           mustLogout: undefined,
           repeatLogin: undefined,
-        });
+        };
+        setUserData(clearedUserData);
         setLoading(false);
         if (this.loginFormRef && this.loginFormRef.current) {
           this.notifyCpLogin(userData);
-          this.loginFormRef.current.submit();
+          const submitted = this.submitCaptivePortalForm(this.loginFormRef);
+          if (!submitted) {
+            storeValue(
+              captivePortalSyncAuth,
+              `${orgSlug}_mustLogin`,
+              true,
+              cookies,
+            );
+            setUserData({...clearedUserData, mustLogin: true});
+          }
         }
       }, wait_after);
     }
@@ -1059,17 +1124,26 @@ export default class Status extends React.Component {
   };
 
   async handleSessionLogout(session) {
+    const previousState = this.state;
     this.setStateSafe({
       sessionsToLogout: [session],
-      pastSessions: [],
-      activeSessions: [],
       currentPage: 0,
       hasMoreSessions: true,
     });
     const {setLoading} = this.context;
     if (this.logoutFormRef && this.logoutFormRef.current) {
-      this.logoutFormRef.current.submit();
+      if (!this.submitCaptivePortalForm(this.logoutFormRef)) {
+        this.setStateSafe({
+          sessionsToLogout: previousState.sessionsToLogout,
+          pastSessions: previousState.pastSessions,
+          activeSessions: previousState.activeSessions,
+          currentPage: previousState.currentPage,
+          hasMoreSessions: previousState.hasMoreSessions,
+        });
+        return;
+      }
     }
+    this.setStateSafe({pastSessions: [], activeSessions: []});
     setLoading(true);
     await this.getUserPastRadiusSessions();
     await this.getUserActiveRadiusSessions();
