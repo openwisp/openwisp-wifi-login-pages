@@ -800,11 +800,12 @@ export default class Status extends React.Component {
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
-      setUserData({
+      const clearedUserData = {
         ...userData,
         mustLogout: undefined,
         repeatLogin: undefined,
-      });
+      };
+      setUserData(clearedUserData);
       if (this.loginFormRef && this.loginFormRef.current) {
         this.notifyCpLogin(userData);
         const submitted = this.submitCaptivePortalForm(this.loginFormRef);
@@ -815,7 +816,7 @@ export default class Status extends React.Component {
             true,
             cookies,
           );
-          setUserData({...userData, mustLogin: true});
+          setUserData({...clearedUserData, mustLogin: true});
         }
       } else {
         setLoading(false);
@@ -976,11 +977,12 @@ export default class Status extends React.Component {
       setTimeout(async () => {
         toast.info(t`PLEASE_LOGIN`, {autoClose: 10000});
         const {userData} = this.props;
-        setUserData({
+        const clearedUserData = {
           ...userData,
           mustLogout: undefined,
           repeatLogin: undefined,
-        });
+        };
+        setUserData(clearedUserData);
         setLoading(false);
         if (this.loginFormRef && this.loginFormRef.current) {
           this.notifyCpLogin(userData);
@@ -992,7 +994,7 @@ export default class Status extends React.Component {
               true,
               cookies,
             );
-            setUserData({...userData, mustLogin: true});
+            setUserData({...clearedUserData, mustLogin: true});
           }
         }
       }, wait_after);
