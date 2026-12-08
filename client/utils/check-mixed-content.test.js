@@ -26,6 +26,18 @@ describe("checkMixedContent", () => {
     expect(() => checkMixedContent(undefined, "https:")).not.toThrow();
   });
 
+  it("should fall back to window.location.protocol when pageLocation is not a string", () => {
+    // pageLocation non-string skips URL parsing, pageProtocol defaults at line 33
+    expect(() => checkMixedContent("http://example.com", null)).not.toThrow();
+  });
+
+  it("should return silently when absolute pageLocation URL is unparseable", () => {
+    // pageLocation matches https?:// but new URL() throws - catch at line 18
+    expect(() =>
+      checkMixedContent("http://example.com", "https://"),
+    ).not.toThrow();
+  });
+
   it("should not throw on invalid absolute pageLocation", () => {
     // unparseable absolute URL passed as pageLocation falls back to window.location.protocol
     expect(() =>
