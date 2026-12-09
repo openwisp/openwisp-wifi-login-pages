@@ -176,9 +176,7 @@ jobs:
 
       - name: Get openwisp-radius
         run: |
-          # TODO: switch back to master once the captive portal mock
-          # redirect is merged in openwisp-radius
-          git clone --depth=1 --branch captive-portal-mock-redirect https://github.com/openwisp/openwisp-radius/ openwisp-radius
+          git clone --depth=1 https://github.com/openwisp/openwisp-radius/ openwisp-radius
           cd openwisp-radius
           echo "OpenWISP RADIUS commit: $(git rev-parse HEAD)"
           echo "OW_RADIUS_VERSION=$(git rev-parse HEAD)" >> $GITHUB_ENV
