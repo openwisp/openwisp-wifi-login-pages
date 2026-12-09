@@ -273,7 +273,10 @@ const writeIfChanged = (filePath, content) => {
   } catch (err) {
     // missing file
   }
-  fs.writeFileSync(filePath, content);
+  // rename is atomic: readers never see a partially written file
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, filePath);
 };
 
 // skipOnError (watcher): write nothing while any organization fails to load

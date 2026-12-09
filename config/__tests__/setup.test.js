@@ -125,6 +125,22 @@ describe("writeConfigurations", () => {
     expect(readJSON("client/configs/beta.json").title).toBe("new title");
   });
 
+  it("replaces changed generated files atomically", () => {
+    addOrg("alpha");
+    const setup = loadSetup();
+    addOrg("alpha", "renamed");
+    const write = jest.spyOn(fs, "writeFileSync");
+
+    setup.writeConfigurations();
+
+    const config = path.join(tmpDir, "client/configs/alpha.json");
+    expect(write.mock.calls.map(([file]) => file)).not.toContain(config);
+    expect(readJSON("client/configs/alpha.json").name).toBe("renamed");
+    expect(fs.readdirSync(path.join(tmpDir, "client/configs"))).toEqual([
+      "alpha.json",
+    ]);
+  });
+
   it("only copies assets that are new or changed", () => {
     addOrg("alpha");
     const setup = loadSetup();
