@@ -23,3 +23,7 @@ module.exports = ({rootDir}) => {
     fs.rmSync(temporary, {force: true});
   }
 };
+
+if (require.main === module) {
+  module.exports({rootDir: path.join(__dirname, "..")});
+}

@@ -4,6 +4,7 @@ set -e
 
 yarn format:check
 yarn setup
+node config/build-test-translation.js
 yarn lint
 
 openwisp-qa-check --skip-checkmigrations \
