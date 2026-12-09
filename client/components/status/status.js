@@ -151,6 +151,11 @@ export default class Status extends React.Component {
     pageProtocol = window.location.protocol,
   ) => {
     const {setLoading} = this.context;
+    if (!formRef || !formRef.current) {
+      setLoading(false);
+      toast.error("Form reference not available");
+      return false;
+    }
     try {
       checkMixedContent(formRef.current.action, pageProtocol);
       formRef.current.submit();

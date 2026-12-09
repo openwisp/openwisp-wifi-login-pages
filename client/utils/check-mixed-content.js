@@ -15,7 +15,8 @@ const checkMixedContent = (
         pageProtocol = pageUrl.protocol;
         pageBase = pageUrl.href;
       } catch {
-        return;
+        pageProtocol = window.location.protocol;
+        pageBase = window.location.href;
       }
     } else if (/^https?:$/i.test(pageLocation)) {
       pageProtocol = pageLocation.toLowerCase();
@@ -24,7 +25,7 @@ const checkMixedContent = (
       try {
         pageProtocol = new URL(pageLocation, window.location.href).protocol;
       } catch {
-        return;
+        pageProtocol = window.location.protocol;
       }
     }
   }

@@ -31,8 +31,8 @@ describe("checkMixedContent", () => {
     expect(() => checkMixedContent("http://example.com", null)).not.toThrow();
   });
 
-  it("should return silently when absolute pageLocation URL is unparseable", () => {
-    // pageLocation matches https?:// but new URL() throws - catch at line 18
+  it("should fall back to window.location.protocol when absolute pageLocation is unparseable", () => {
+    // pageLocation matches https?:// but new URL() throws - falls back, continues detection
     expect(() =>
       checkMixedContent("http://example.com", "https://"),
     ).not.toThrow();

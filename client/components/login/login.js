@@ -241,9 +241,16 @@ export default class Login extends React.Component {
       this.waitToast = toast.info(t`PLEASE_WAIT`, {autoClose: 20000});
     }
     if (radius_realms && username.includes("@")) {
+      const form = this.realmsRadiusLoginForm.current;
+      if (!form) {
+        this.dismissWait();
+        setLoading(false);
+        toast.error("Radius realms form not available");
+        return false;
+      }
       try {
-        checkMixedContent(this.realmsRadiusLoginForm.current.action);
-        return this.realmsRadiusLoginForm.current.submit();
+        checkMixedContent(form.action);
+        return form.submit();
       } catch (e) {
         this.dismissWait();
         setLoading(false);
