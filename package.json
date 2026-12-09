@@ -126,7 +126,7 @@
     "coveralls": "test -f ./coverage/lcov.info && cat ./coverage/lcov.info | coveralls || echo 'no coverage file found'",
     "add-org": "node config/add-org.js",
     "server": "yarn setup && yarn server-ready",
-    "setup": "node config/setup.js && node config/build-translations.js",
+    "setup": "node config/setup.js && node config/build-translations.js && node config/build-test-translation.js",
     "start": "yarn setup && concurrently \"yarn server-ready\" \"yarn client-ready\"",
     "lint": "eslint '**/*.{js,jsx}' --quiet",
     "lint:fix": "eslint '**/*.{js,jsx}' --fix",

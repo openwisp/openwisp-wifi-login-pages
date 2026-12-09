@@ -34,8 +34,9 @@ Run tests through ``./runtests``:
 
 Before running suites, Jest generates ``client/test-translation.json``
 from the base English catalog, ``i18n/en.po``, using ``ttag po2json``.
-This also runs when you select a single suite. Edit ``i18n/en.po`` to
-update test translations. Git ignores the generated JSON.
+Jest does this even when you select a single suite. ``yarn setup`` also
+generates the catalog. Edit ``i18n/en.po`` to update test translations.
+Git ignores the generated JSON.
 
 Using Custom Ports
 ------------------
