@@ -4397,7 +4397,7 @@ describe("<Status /> interactions", () => {
     expect(mockFormRef.current.submit).not.toHaveBeenCalled();
     expect(setLoadingMock).toHaveBeenCalledWith(false);
     expect(toast.error).toHaveBeenCalled();
-    expect(toast.error.mock.calls[0][0]).toContain("Mixed Content");
+    expect(toast.error.mock.calls[0][0]).toContain("Mixed content blocked");
   });
   it("should abort handleSessionLogout if mixed content is detected and restore session lists", async () => {
     props = createTestProps();

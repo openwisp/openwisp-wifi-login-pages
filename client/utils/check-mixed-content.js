@@ -5,7 +5,6 @@ const checkMixedContent = (
   if (typeof actionUrl !== "string" || actionUrl.trim() === "") {
     return;
   }
-
   let pageProtocol;
   let pageBase = window.location.href;
   if (typeof pageLocation === "string") {
@@ -29,11 +28,9 @@ const checkMixedContent = (
       }
     }
   }
-
   if (!pageProtocol) {
     pageProtocol = window.location.protocol;
   }
-
   let destinationUrl;
   try {
     destinationUrl = new URL(actionUrl, pageBase);
@@ -42,16 +39,12 @@ const checkMixedContent = (
       "Invalid captive portal form action URL. Configure the captive portal form action to use a valid HTTPS or HTTP URL.",
     );
   }
-
   if (pageProtocol === "https:" && destinationUrl.protocol === "http:") {
-    throw new Error(
-      "Mixed Content: The captive portal form uses HTTP, which is blocked from an HTTPS page. Configure the captive portal form action to use HTTPS.",
-    );
+    throw new Error("Mixed content blocked: use an HTTPS captive portal URL.");
   }
 };
-
 export const getMixedContentErrorMessage = (error) => {
-  if (error.message.includes("Mixed Content")) {
+  if (error.message.toLowerCase().includes("mixed content")) {
     return error.message;
   }
   if (error.message.includes("Invalid captive portal form action URL")) {
