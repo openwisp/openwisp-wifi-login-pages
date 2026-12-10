@@ -4376,6 +4376,71 @@ describe("<Status /> interactions", () => {
       payment_url: "https://account.openwisp.io/payment/123",
     });
   });
+  it("should catch mixed content exceptions in submitCaptivePortalForm", () => {
+    props = createTestProps();
+    const setLoadingMock = jest.fn();
+    wrapper = shallow(<Status {...props} />, {
+      context: {setLoading: setLoadingMock},
+      disableLifecycleMethods: true,
+    });
+    jest.spyOn(toast, "error");
+    const mockFormRef = {
+      current: {
+        action: "http://example.com",
+        submit: jest.fn(),
+      },
+    };
+    const result = wrapper
+      .instance()
+      .submitCaptivePortalForm(mockFormRef, "https:");
+    expect(result).toBe(false);
+    expect(mockFormRef.current.submit).not.toHaveBeenCalled();
+    expect(setLoadingMock).toHaveBeenCalledWith(false);
+    expect(toast.error).toHaveBeenCalled();
+    expect(toast.error.mock.calls[0][0]).toContain("Mixed content blocked");
+  });
+  it("should abort handleSessionLogout if mixed content is detected and restore session lists", async () => {
+    props = createTestProps();
+    wrapper = shallow(<Status {...props} />, {
+      context: {setLoading: jest.fn()},
+      disableLifecycleMethods: true,
+    });
+    const status = wrapper.instance();
+    const session = {
+      session_id: 1,
+      start_time: "2021-07-08T00:22:28-04:00",
+      stop_time: null,
+      input_octets: 0,
+      output_octets: 0,
+    };
+    status.setState({
+      activeSessions: [session],
+      pastSessions: [],
+      sessionsToLogout: [session],
+    });
+    status.logoutFormRef = {
+      current: {action: "http://example.com"},
+    };
+    jest.spyOn(status, "submitCaptivePortalForm").mockReturnValue(false);
+    jest
+      .spyOn(status, "getUserPastRadiusSessions")
+      .mockImplementation(() => Promise.resolve());
+    jest
+      .spyOn(status, "getUserActiveRadiusSessions")
+      .mockImplementation(() => Promise.resolve());
+    await status.handleSessionLogout(session);
+    expect(status.submitCaptivePortalForm).toHaveBeenCalledWith(
+      status.logoutFormRef,
+    );
+    expect(status.getUserPastRadiusSessions).not.toHaveBeenCalled();
+    expect(status.getUserActiveRadiusSessions).not.toHaveBeenCalled();
+    expect(status.state.activeSessions).toEqual([session]);
+    expect(status.state.pastSessions).toEqual([]);
+
+    status.submitCaptivePortalForm.mockRestore();
+    status.getUserPastRadiusSessions.mockRestore();
+    status.getUserActiveRadiusSessions.mockRestore();
+  });
 });
 
 describe("<Status /> accounting_swap_octets", () => {

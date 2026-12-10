@@ -41,6 +41,9 @@ import {
 import {storeValue} from "../../utils/synced-storage";
 import {gatewayRoute, requiresInternet} from "../../utils/payment";
 import routes from "../../constants/routes";
+import checkMixedContent, {
+  getMixedContentErrorMessage,
+} from "../../utils/check-mixed-content";
 
 const PhoneInput = React.lazy(
   () => import(/* webpackChunkName: 'PhoneInput' */ "react-phone-input-2"),
@@ -238,7 +241,24 @@ export default class Login extends React.Component {
       this.waitToast = toast.info(t`PLEASE_WAIT`, {autoClose: 20000});
     }
     if (radius_realms && username.includes("@")) {
-      return this.realmsRadiusLoginForm.current.submit();
+      const form = this.realmsRadiusLoginForm.current;
+      if (!form) {
+        this.dismissWait();
+        setLoading(false);
+        toast.error("Radius realms form not available");
+        return false;
+      }
+      try {
+        checkMixedContent(form.action);
+        return form.submit();
+      } catch (e) {
+        this.dismissWait();
+        setLoading(false);
+        logError(e, "Mixed Content or Form Submission Error");
+        const message = getMixedContentErrorMessage(e);
+        toast.error(message);
+        return false;
+      }
     }
     const headers = {
       "content-type": "application/x-www-form-urlencoded",
