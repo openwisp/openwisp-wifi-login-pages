@@ -266,13 +266,7 @@ export default class Status extends React.Component {
       }
 
       if (mustLogout) {
-        if (captivePortalSyncAuth) {
-          // In synchronous captive portal authentication, the page reloads
-          // after form submission, so handleLogoutIframe() must be called manually here.
-          // (handleLogout() is already triggered when the user clicks the "Logout" button.)
-          this.setState({loggedOut: mustLogout});
-          this.handleLogoutIframe();
-        } else if (isReturningFromSynchronousLogout) {
+        if (isReturningFromSynchronousLogout) {
           this.repeatLogin = Boolean(repeatLogin);
           this.setState({loggedOut: true});
           await this.handleLogoutIframe();

@@ -1745,6 +1745,36 @@ describe("<Status /> interactions", () => {
     ).toBeUndefined();
   });
 
+  it("should submit synchronous logout from user data without a stored marker", async () => {
+    validateToken.mockReturnValue(true);
+    safeLocalStorage.removeItem("userAutoLogin");
+    axios.mockResolvedValueOnce({
+      status: 200,
+      statusText: "OK",
+      data: [{session_id: 1}],
+      headers: {},
+    });
+    props = createTestProps({
+      captivePortalSyncAuth: true,
+      userData: {...responseData, mustLogout: true},
+    });
+    wrapper = shallow(<Status {...props} />, {
+      context: {setLoading: jest.fn()},
+      disableLifecycleMethods: true,
+    });
+    const status = wrapper.instance();
+    const logoutForm = {submit: jest.fn()};
+    status.logoutFormRef = {current: logoutForm};
+    expect(props.cookies.get("default_mustLogout")).toBeUndefined();
+    expect(safeLocalStorage.getItem("default_mustLogout")).toBe(null);
+
+    await status.componentDidMount();
+
+    expect(logoutForm.submit).toHaveBeenCalledTimes(1);
+    expect(props.cookies.get("default_logoutFormSubmitted")).toBe(true);
+    expect(props.logout).not.toHaveBeenCalled();
+  });
+
   it.each([
     [false, "owisp-auth-logout-iframe"],
     [true, "_self"],

@@ -28,6 +28,7 @@ const createTestProps = (props) => ({
   orgSlug: "default",
   orgName: "default name",
   passwordChange: defaultConfig.components.password_change_form,
+  captivePortalLoginForm: defaultConfig.components.captive_portal_login_form,
   cookies: new Cookies(),
   setTitle: jest.fn(),
   logout: jest.fn(),
@@ -69,6 +70,7 @@ describe("<PasswordChange /> rendering", () => {
   it("should show logout button and password expired warning message if password is expired", async () => {
     props = createTestProps();
     props.userData.password_expired = true;
+    props.cookies.set(`${props.orgSlug}_macaddr`, "aa:bb:cc:dd:ee:ff");
     loadTranslation("en", "default");
     const wrapper = createShallow(props);
     expect(wrapper.find("#password-expired-warning")).toHaveLength(1);
@@ -83,6 +85,10 @@ describe("<PasswordChange /> rendering", () => {
       props.userData,
       true,
       expect.any(Function),
+    );
+    handleLogout.mock.calls[0][6]();
+    expect(props.navigate).toHaveBeenCalledWith(
+      "/default/status?macaddr=aa%3Abb%3Acc%3Add%3Aee%3Aff",
     );
     expect(wrapper).toMatchSnapshot();
   });
