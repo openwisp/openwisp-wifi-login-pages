@@ -7,6 +7,7 @@ const mapStateToProps = (state, ownProps) => {
   const conf = state.organization.configuration;
   return {
     passwordChange: conf.components.password_change_form,
+    captivePortalLoginForm: conf.components.captive_portal_login_form,
     orgSlug: conf.slug,
     orgName: conf.name,
     cookies: ownProps.cookies,

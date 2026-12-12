@@ -18,6 +18,7 @@ import handleChange from "../../utils/handle-change";
 import validateToken from "../../utils/validate-token";
 import getError from "../../utils/get-error";
 import getLanguageHeaders from "../../utils/get-language-headers";
+import handleLogout from "../../utils/handle-logout";
 
 export default class PasswordChange extends React.Component {
   constructor(props) {
@@ -162,7 +163,16 @@ export default class PasswordChange extends React.Component {
   };
 
   render() {
-    const {passwordChange, orgSlug, userData} = this.props;
+    const {
+      passwordChange,
+      orgSlug,
+      userData,
+      logout,
+      cookies,
+      setUserData,
+      navigate,
+      captivePortalLoginForm,
+    } = this.props;
     const {errors, newPassword1, newPassword2, hidePassword, currentPassword} =
       this.state;
     const toggler = () => this.setState({hidePassword: !hidePassword});
@@ -179,6 +189,12 @@ export default class PasswordChange extends React.Component {
             <div className="inner">
               <h1>{t`PWD_CHANGE_TITL`}</h1>
               <p>{t`PWD_CHANGE_HELP_TXT`}</p>
+              {userData.password_expired === true && (
+                <div className="error non-field" id="password-expired-warning">
+                  <span className="icon" />
+                  <span className="text">{t`PASSWORD_EXPIRED`}</span>
+                </div>
+              )}
               {getError(errors)}
 
               {this.getPasswordField({
@@ -225,11 +241,43 @@ export default class PasswordChange extends React.Component {
                 />
               </div>
 
-              {userData.password_expired !== true && (
+              {userData.password_expired !== true ? (
                 <div className="row cancel">
                   <Link className="button full" to={`/${orgSlug}/status`}>
                     {t`CANCEL`}
                   </Link>
+                </div>
+              ) : (
+                <div className="row logout">
+                  <button
+                    type="button"
+                    className="button full"
+                    onClick={() =>
+                      handleLogout(
+                        logout,
+                        cookies,
+                        orgSlug,
+                        setUserData,
+                        userData,
+                        true,
+                        () => {
+                          const macaddr = cookies.get(`${orgSlug}_macaddr`);
+                          const macaddrParam =
+                            captivePortalLoginForm.macaddr_param_name;
+                          const search = new URLSearchParams();
+                          if (macaddr && macaddrParam) {
+                            search.set(macaddrParam, macaddr);
+                          }
+                          const query = search.toString();
+                          navigate(
+                            `/${orgSlug}/status${query ? `?${query}` : ""}`,
+                          );
+                        },
+                      )
+                    }
+                  >
+                    {t`LOGOUT`}
+                  </button>
                 </div>
               )}
             </div>
@@ -255,6 +303,9 @@ PasswordChange.propTypes = {
         pattern: PropTypes.string,
       }).isRequired,
     }),
+  }).isRequired,
+  captivePortalLoginForm: PropTypes.shape({
+    macaddr_param_name: PropTypes.string,
   }).isRequired,
   setTitle: PropTypes.func.isRequired,
   logout: PropTypes.func.isRequired,
