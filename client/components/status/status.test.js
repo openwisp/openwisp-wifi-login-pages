@@ -4376,28 +4376,57 @@ describe("<Status /> interactions", () => {
       payment_url: "https://account.openwisp.io/payment/123",
     });
   });
-  it("should catch mixed content exceptions in submitCaptivePortalForm", () => {
-    props = createTestProps();
-    const setLoadingMock = jest.fn();
+  it.each([
+    ["ordinary", false, false],
+    ["repeat login", true, false],
+    ["portal only", false, true],
+  ])("handles a blocked %s logout", async (_, repeatLogin, portalOnly) => {
+    props = createTestProps({captivePortalSyncAuth: true});
+    const setLoading = jest.fn();
     wrapper = shallow(<Status {...props} />, {
-      context: {setLoading: setLoadingMock},
+      context: {setLoading},
       disableLifecycleMethods: true,
     });
-    jest.spyOn(toast, "error");
-    const mockFormRef = {
-      current: {
-        action: "http://example.com",
-        submit: jest.fn(),
-      },
-    };
-    const result = wrapper
-      .instance()
-      .submitCaptivePortalForm(mockFormRef, "https:");
-    expect(result).toBe(false);
-    expect(mockFormRef.current.submit).not.toHaveBeenCalled();
-    expect(setLoadingMock).toHaveBeenCalledWith(false);
-    expect(toast.error).toHaveBeenCalled();
-    expect(toast.error.mock.calls[0][0]).toContain("Mixed content blocked");
+    const status = wrapper.instance();
+    status.isComponentMounted = true;
+    status.captivePortalLogoutOnly = portalOnly;
+    status.getUserActiveRadiusSessions = jest.fn().mockResolvedValue();
+    wrapper.setState({sessionsToLogout: [{session_id: 1}]});
+    const submit = jest.fn();
+    status.logoutFormRef = {current: {action: "https://[", submit}};
+    const error = jest.spyOn(toast, "error");
+    await status.handleLogout(false, repeatLogin);
+    expect(submit).not.toHaveBeenCalled();
+    expect(setLoading).toHaveBeenLastCalledWith(false);
+    expect(props.cookies.get("default_logoutFormSubmitted")).toBeUndefined();
+    const localLogout = !repeatLogin && !portalOnly;
+    expect(props.logout.mock.calls).toEqual(
+      localLogout ? [[props.cookies, "default", false]] : [],
+    );
+    expect(status.state.loggedOut).toBe(false);
+    expect(props.cookies.get("default_mustLogout")).toBeUndefined();
+    expect(status.repeatLogin).toBeFalsy();
+    expect(status.captivePortalLogoutOnly).toBeFalsy();
+    expect(error).toHaveBeenCalledWith(
+      localLogout ? "CP_LOGOUT_FAILED" : "CP_INVALID_URL",
+    );
+  });
+  it("restores pending login when the portal form cannot be submitted", () => {
+    props = createTestProps({captivePortalSyncAuth: true});
+    wrapper = shallow(<Status {...props} />, {
+      context: {setLoading: jest.fn()},
+      disableLifecycleMethods: true,
+    });
+    const status = wrapper.instance();
+    status.loginFormRef = {current: {action: "https://[", submit: jest.fn()}};
+    status.submitLogin({username: "test"});
+    expect(props.setUserData).toHaveBeenCalledWith({
+      username: "test",
+      mustLogin: true,
+    });
+    expect(props.cookies.get("default_mustLogin")).toBe(true);
+    props.cookies.remove("default_mustLogin", {path: "/"});
+    localStorage.removeItem("default_mustLogin");
   });
   it("should abort handleSessionLogout if mixed content is detected and restore session lists", async () => {
     props = createTestProps();

@@ -44,9 +44,7 @@ import getPlanSelection from "../../utils/get-plan-selection";
 import getPlans from "../../utils/get-plans";
 import {getPaymentRoute, requiresInternet} from "../../utils/payment";
 import upgradePlan from "../../utils/upgrade-plan";
-import checkMixedContent, {
-  getMixedContentErrorMessage,
-} from "../../utils/check-mixed-content";
+import submitPortalForm from "../../utils/submit-portal-form";
 import {
   storeValue,
   resolveStoredValue,
@@ -146,27 +144,23 @@ export default class Status extends React.Component {
     }
   }
 
-  submitCaptivePortalForm = (
-    formRef,
-    pageProtocol = window.location.protocol,
-  ) => {
+  submitCaptivePortalForm = (formRef, failureMessage) => {
+    const error = submitPortalForm(formRef.current);
+    if (!error) return true;
     const {setLoading} = this.context;
-    if (!formRef || !formRef.current) {
-      setLoading(false);
-      toast.error("Form reference not available");
-      return false;
+    setLoading(false);
+    toast.error(failureMessage || error);
+    return false;
+  };
+
+  submitLogin = (userData) => {
+    const {captivePortalSyncAuth, orgSlug, cookies, setUserData} = this.props;
+    if (this.submitCaptivePortalForm(this.loginFormRef)) {
+      this.notifyCpLogin(userData);
+      return;
     }
-    try {
-      checkMixedContent(formRef.current.action, pageProtocol);
-      formRef.current.submit();
-      return true;
-    } catch (error) {
-      setLoading(false);
-      logError(error, "Mixed Content or Form Submission Error");
-      const message = getMixedContentErrorMessage(error);
-      toast.error(message);
-      return false;
-    }
+    storeValue(captivePortalSyncAuth, `${orgSlug}_mustLogin`, true, cookies);
+    setUserData({...userData, mustLogin: true});
   };
 
   async componentDidMount() {
@@ -357,17 +351,7 @@ export default class Status extends React.Component {
           false,
           cookies,
         );
-        this.notifyCpLogin(userData);
-        const submitted = this.submitCaptivePortalForm(this.loginFormRef);
-        if (!submitted) {
-          storeValue(
-            captivePortalSyncAuth,
-            `${orgSlug}_mustLogin`,
-            true,
-            cookies,
-          );
-          setUserData({...userData, mustLogin: true});
-        }
+        this.submitLogin(userData);
       } else if (!shouldLogin) {
         // If the user is already logged in, we need to handle the
         // the response from the captive portal.
@@ -753,33 +737,40 @@ export default class Status extends React.Component {
     // skip the logout form and settle the page directly below.
     if (sessionsToLogout.length > 0 && !internetMode) {
       if (this.logoutFormRef && this.logoutFormRef.current) {
-        if (!repeatLogin) {
-          this.setStateSafe({loggedOut: true});
-        } else {
-          this.repeatLogin = true;
-        }
-        storeValue(
-          captivePortalSyncAuth,
-          `${orgSlug}_mustLogout`,
-          true,
-          cookies,
+        const localLogout = !repeatLogin && !this.captivePortalLogoutOnly;
+        const submitted = this.submitCaptivePortalForm(
+          this.logoutFormRef,
+          localLogout ? t`CP_LOGOUT_FAILED` : undefined,
         );
-        if (this.captivePortalLogoutOnly) {
+        if (submitted) {
+          if (!repeatLogin) {
+            this.setStateSafe({loggedOut: true});
+          } else {
+            this.repeatLogin = true;
+          }
           storeValue(
             captivePortalSyncAuth,
-            `${orgSlug}_captivePortalLogoutOnly`,
+            `${orgSlug}_mustLogout`,
             true,
             cookies,
           );
-        }
-        const submitted = this.submitCaptivePortalForm(this.logoutFormRef);
-        if (submitted) {
+          if (this.captivePortalLogoutOnly) {
+            storeValue(
+              captivePortalSyncAuth,
+              `${orgSlug}_captivePortalLogoutOnly`,
+              true,
+              cookies,
+            );
+          }
           storeValue(
             captivePortalSyncAuth,
             `${orgSlug}_logoutFormSubmitted`,
             true,
             cookies,
           );
+        } else if (localLogout) {
+          setUserData(initialState.userData);
+          logout(cookies, orgSlug, userAutoLogin);
         } else {
           clearStoredValue(`${orgSlug}_mustLogout`, cookies);
           clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
@@ -812,17 +803,7 @@ export default class Status extends React.Component {
       };
       setUserData(clearedUserData);
       if (this.loginFormRef && this.loginFormRef.current) {
-        this.notifyCpLogin(userData);
-        const submitted = this.submitCaptivePortalForm(this.loginFormRef);
-        if (!submitted) {
-          storeValue(
-            captivePortalSyncAuth,
-            `${orgSlug}_mustLogin`,
-            true,
-            cookies,
-          );
-          setUserData({...clearedUserData, mustLogin: true});
-        }
+        this.submitLogin(clearedUserData);
       } else {
         setLoading(false);
       }
@@ -990,17 +971,7 @@ export default class Status extends React.Component {
         setUserData(clearedUserData);
         setLoading(false);
         if (this.loginFormRef && this.loginFormRef.current) {
-          this.notifyCpLogin(userData);
-          const submitted = this.submitCaptivePortalForm(this.loginFormRef);
-          if (!submitted) {
-            storeValue(
-              captivePortalSyncAuth,
-              `${orgSlug}_mustLogin`,
-              true,
-              cookies,
-            );
-            setUserData({...clearedUserData, mustLogin: true});
-          }
+          this.submitLogin(clearedUserData);
         }
       }, wait_after);
     }

@@ -1,3 +1,4 @@
+/** @jest-environment-options {"url":"https://localhost/"} */
 /* eslint-disable prefer-promise-reject-errors */
 import axios from "axios";
 import {shallow, mount} from "enzyme";
@@ -1216,30 +1217,20 @@ describe("<Login /> interactions", () => {
     wrapper.instance().handleSubmit({preventDefault: () => {}});
     expect(mockRef.submit).toHaveBeenCalled();
   });
-  it("should catch mixed content exceptions in radius realms form submit", async () => {
-    wrapper = shallow(<Login {...props} />, {context: loadingContextValue});
+  it("blocks an HTTP realms form on an HTTPS page", () => {
     props.settings.radius_realms = true;
-    props.captivePortalLoginForm.additional_fields = [];
-    wrapper = shallow(<Login {...props} />, {context: loadingContextValue});
-    jest.spyOn(dependency.toast, "error");
-
-    wrapper.instance().setState({username: "realms@", password: "testing"});
-
-    const mockRef = {
+    const setLoading = jest.fn();
+    wrapper = shallow(<Login {...props} />, {context: {setLoading}});
+    const error = jest.spyOn(dependency.toast, "error");
+    const submit = jest.fn();
+    wrapper.setState({username: "realms@", password: "testing"});
+    wrapper.instance().realmsRadiusLoginForm.current = {
       action: "http://example.com",
-      submit: () => {
-        throw new Error(
-          "Mixed Content: Cannot submit insecure HTTP form from a secure HTTPS page.",
-        );
-      },
+      submit,
     };
-    wrapper.instance().realmsRadiusLoginForm.current = mockRef;
-
-    wrapper.instance().handleSubmit({preventDefault: () => {}});
-
-    expect(dependency.toast.error).toHaveBeenCalled();
-    expect(dependency.toast.error).toHaveBeenCalledWith(
-      expect.stringContaining("Mixed Content"),
-    );
+    wrapper.instance().handleSubmit({preventDefault: jest.fn()});
+    expect(submit).not.toHaveBeenCalled();
+    expect(setLoading).toHaveBeenLastCalledWith(false);
+    expect(error).toHaveBeenCalledWith("CP_MIXED_CONTENT");
   });
 });

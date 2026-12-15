@@ -779,3 +779,21 @@ msgstr "Spremljajte, koliko časa in podatkov ste porabili"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Omejitve porabe se ponastavijo čez"
+
+#: client/utils/submit-portal-form.js:17
+msgid "CP_MIXED_CONTENT"
+msgstr "Ta varna stran ne more poslati obrazca prek HTTP. Prosite skrbnika omrežja, naj omogoči HTTPS."
+
+#: client/utils/submit-portal-form.js:11
+#: client/utils/submit-portal-form.js:14
+msgid "CP_INVALID_URL"
+msgstr "Naslov prijavnega portala ni veljaven. Obrnite se na skrbnika omrežja."
+
+#: client/utils/submit-portal-form.js:5
+#: client/utils/submit-portal-form.js:24
+msgid "CP_SUBMIT_FAILED"
+msgstr "Obrazca prijavnega portala ni bilo mogoče poslati. Poskusite znova."
+
+#: client/components/status/status.js:743
+msgid "CP_LOGOUT_FAILED"
+msgstr "Odjavili ste se s tega spletnega mesta, vendar je seja Wi-Fi morda še vedno aktivna."
