@@ -1021,7 +1021,7 @@ describe("<Status /> interactions", () => {
       cookies: new Cookies(),
     });
 
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().loginIframeRef.current = {};
     wrapper.instance().loginFormRef.current = mockRef;
     wrapper.instance().componentDidMount();
@@ -1155,7 +1155,10 @@ describe("<Status /> interactions", () => {
     });
     const spyFn = jest.fn();
     wrapper.instance().loginIframeRef.current = {};
-    wrapper.instance().loginFormRef.current = {submit: spyFn};
+    wrapper.instance().loginFormRef.current = {
+      getAttribute: () => "",
+      submit: spyFn,
+    };
     wrapper.instance().componentDidMount();
     await tick();
     expect(wrapper.contains(<span>tester</span>)).toBe(true);
@@ -1464,7 +1467,10 @@ describe("<Status /> interactions", () => {
       context: {setLoading},
     });
     const spyFn = jest.fn();
-    wrapper.instance().loginFormRef.current = {submit: spyFn};
+    wrapper.instance().loginFormRef.current = {
+      getAttribute: () => "",
+      submit: spyFn,
+    };
     await tick();
     expect(spyFn.mock.calls.length).toBe(0);
     expect(setLoading.mock.calls.length).toBe(2);
@@ -1487,7 +1493,7 @@ describe("<Status /> interactions", () => {
     });
     const spyFn = jest.fn();
     const status = wrapper.instance();
-    status.loginFormRef.current = {submit: spyFn};
+    status.loginFormRef.current = {getAttribute: () => "", submit: spyFn};
     status.loginIframeRef.current = {submit: jest.fn()};
     const setUserDataMock = status.props.setUserData.mock;
     await tick();
@@ -1544,7 +1550,7 @@ describe("<Status /> interactions", () => {
       path: "/",
       maxAge: 60,
     });
-    status.loginFormRef.current = {submit: spyFn};
+    status.loginFormRef.current = {getAttribute: () => "", submit: spyFn};
     await tick();
 
     expect(spyFn.mock.calls.length).toBe(0);
@@ -1596,7 +1602,7 @@ describe("<Status /> interactions", () => {
       path: "/",
       maxAge: 60,
     });
-    status.loginFormRef.current = {submit: spyFn};
+    status.loginFormRef.current = {getAttribute: () => "", submit: spyFn};
     await tick();
 
     expect(spyFn.mock.calls.length).toBe(0);
@@ -1621,7 +1627,10 @@ describe("<Status /> interactions", () => {
     });
     const loginFormSubmit = jest.fn();
     const status = wrapper.instance();
-    status.loginFormRef.current = {submit: loginFormSubmit};
+    status.loginFormRef.current = {
+      getAttribute: () => "",
+      submit: loginFormSubmit,
+    };
     status.loginIframeRef.current = {submit: jest.fn()};
     const setUserDataMock = status.props.setUserData.mock;
     const handleLoginMock = jest.spyOn(status, "handleLogin");
@@ -1664,7 +1673,10 @@ describe("<Status /> interactions", () => {
     });
     const loginFormSubmit = jest.fn();
     const status = wrapper.instance();
-    status.loginFormRef.current = {submit: loginFormSubmit};
+    status.loginFormRef.current = {
+      getAttribute: () => "",
+      submit: loginFormSubmit,
+    };
     status.loginIframeRef.current = {submit: jest.fn()};
     const setUserDataMock = status.props.setUserData.mock;
     const handleLoginMock = jest.spyOn(status, "handleLogin");
@@ -1715,7 +1727,10 @@ describe("<Status /> interactions", () => {
       disableLifecycleMethods: true,
     });
     const status = wrapper.instance();
-    status.logoutFormRef.current = {submit: logoutFormRef};
+    status.logoutFormRef.current = {
+      getAttribute: () => "",
+      submit: logoutFormRef,
+    };
     status.logoutIframeRef.current = {submit: jest.fn()};
     jest.spyOn(status, "handleLogout");
     jest.spyOn(status, "handleLogoutIframe");
@@ -2059,14 +2074,17 @@ describe("<Status /> interactions", () => {
 
     // mock loginFormRef
     const spyFn = jest.fn();
-    wrapper.instance().loginFormRef.current = {submit: spyFn};
+    wrapper.instance().loginFormRef.current = {
+      getAttribute: () => "",
+      submit: spyFn,
+    };
     await tick();
 
     // ensure captive portal login is not performed
     expect(spyFn.mock.calls.length).toBe(0);
     expect(setLoading.mock.calls.length).toBe(1);
 
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().loginIframeRef.current = {};
     wrapper.instance().loginFormRef.current = mockRef;
 
@@ -2106,7 +2124,7 @@ describe("<Status /> interactions", () => {
     // mock loginFormRef
     const spyFn = jest.fn();
     const status = wrapper.instance();
-    status.loginFormRef.current = {submit: spyFn};
+    status.loginFormRef.current = {getAttribute: () => "", submit: spyFn};
     status.loginIframeRef.current = {submit: jest.fn()};
     const setUserDataMock = status.props.setUserData.mock;
     await tick();
@@ -2160,14 +2178,17 @@ describe("<Status /> interactions", () => {
 
     // mock loginFormRef
     const spyFn = jest.fn();
-    wrapper.instance().loginFormRef.current = {submit: spyFn};
+    wrapper.instance().loginFormRef.current = {
+      getAttribute: () => "",
+      submit: spyFn,
+    };
     await tick();
 
     // ensure captive portal login is not performed
     expect(spyFn.mock.calls.length).toBe(0);
     expect(setLoading.mock.calls.length).toBe(1);
 
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().loginIframeRef.current = {};
     wrapper.instance().loginFormRef.current = mockRef;
     wrapper.instance().handleLoginIframe();
@@ -2208,7 +2229,7 @@ describe("<Status /> interactions", () => {
       context: {setLoading},
     });
     const submit = jest.fn();
-    wrapper.instance().loginFormRef.current = {submit};
+    wrapper.instance().loginFormRef.current = {getAttribute: () => "", submit};
     await tick();
     expect(submit).not.toHaveBeenCalled();
     expect(props.navigate).toHaveBeenCalledWith(
@@ -2241,7 +2262,7 @@ describe("<Status /> interactions", () => {
       context: {setLoading},
     });
 
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().loginIframeRef.current = {};
     wrapper.instance().loginFormRef.current = mockRef;
     wrapper.instance().handleLoginIframe();
@@ -2276,7 +2297,7 @@ describe("<Status /> interactions", () => {
     wrapper = shallow(<Status {...props} />, {
       context: {setLoading},
     });
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().loginIframeRef.current = {};
     wrapper.instance().loginFormRef.current = mockRef;
     wrapper.instance().handleLoginIframe();
@@ -2401,7 +2422,7 @@ describe("<Status /> interactions", () => {
     });
     const status = wrapper.instance();
     const handleLogout = jest.spyOn(status, "handleLogout");
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     const {setUserData} = status.props;
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
@@ -2454,7 +2475,7 @@ describe("<Status /> interactions", () => {
       disableLifecycleMethods: true,
     });
     const status = wrapper.instance();
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     const {setUserData} = status.props;
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
@@ -2499,7 +2520,7 @@ describe("<Status /> interactions", () => {
       disableLifecycleMethods: true,
     });
     const status = wrapper.instance();
-    const logoutForm = {submit: jest.fn()};
+    const logoutForm = {getAttribute: () => "", submit: jest.fn()};
     status.logoutFormRef = {current: logoutForm};
     status.logoutIframeRef = {current: {}};
     await status.componentDidMount();
@@ -2542,8 +2563,8 @@ describe("<Status /> interactions", () => {
       disableLifecycleMethods: true,
     });
     const status = wrapper.instance();
-    const logoutForm = {submit: jest.fn()};
-    const loginForm = {submit: jest.fn()};
+    const logoutForm = {getAttribute: () => "", submit: jest.fn()};
+    const loginForm = {getAttribute: () => "", submit: jest.fn()};
     status.logoutFormRef = {current: logoutForm};
     status.logoutIframeRef = {current: {}};
     status.loginFormRef = {current: loginForm};
@@ -2613,7 +2634,7 @@ describe("<Status /> interactions", () => {
     });
     const status = wrapper.instance();
     const handleLogout = jest.spyOn(status, "handleLogout");
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
     status.componentDidMount();
@@ -2679,7 +2700,7 @@ describe("<Status /> interactions", () => {
     });
     const status = wrapper.instance();
     const handleLogout = jest.spyOn(status, "handleLogout");
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
     status.componentDidMount();
@@ -2749,8 +2770,8 @@ describe("<Status /> interactions", () => {
     });
     const status = wrapper.instance();
     const handleLogout = jest.spyOn(status, "handleLogout");
-    const mockRef = {submit: jest.fn()};
-    const loginForm = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
+    const loginForm = {getAttribute: () => "", submit: jest.fn()};
     const {setUserData} = status.props;
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
@@ -2822,7 +2843,7 @@ describe("<Status /> interactions", () => {
     wrapper.instance().handleSamlLogout = jest.fn();
     const status = wrapper.instance();
     const handleLogout = jest.spyOn(status, "handleLogout");
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     jest.useFakeTimers({legacyFakeTimers: true});
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
@@ -2932,7 +2953,10 @@ describe("<Status /> interactions", () => {
     wrapper.instance().componentDidMount();
     await tick();
     const spyFn = jest.fn();
-    wrapper.instance().loginIframeRef.current = {submit: spyFn};
+    wrapper.instance().loginIframeRef.current = {
+      getAttribute: () => "",
+      submit: spyFn,
+    };
     const finalOperationsMock = jest.fn();
     wrapper.instance().finalOperations = finalOperationsMock;
     expect(wrapper.find("iframe").length).toBe(1);
@@ -3039,7 +3063,7 @@ describe("<Status /> interactions", () => {
       output_octets: 0,
       calling_station_id: "00:00:00:00:00:00",
     };
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     // Test user logged in from internet(internetMode)
     const prop = createTestProps({internetMode: true});
     wrapper = shallow(<Status {...prop} />, {
@@ -3191,7 +3215,7 @@ describe("<Status /> interactions", () => {
       context: {setLoading: jest.fn()},
       disableLifecycleMethods: true,
     });
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().logoutFormRef = {current: mockRef};
     wrapper
       .instance()
@@ -3292,7 +3316,7 @@ describe("<Status /> interactions", () => {
     };
     const prop = createTestProps();
     prop.userData.username = "sankalp";
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper = await shallow(<Status {...prop} />, {
       context: {setLoading: jest.fn()},
       disableLifecycleMethods: true,
@@ -4393,7 +4417,7 @@ describe("<Status /> interactions", () => {
     status.getUserActiveRadiusSessions = jest.fn().mockResolvedValue();
     wrapper.setState({sessionsToLogout: [{session_id: 1}]});
     const submit = jest.fn();
-    status.logoutFormRef = {current: {action: "https://[", submit}};
+    status.logoutFormRef = {current: {getAttribute: () => "https://[", submit}};
     const error = jest.spyOn(toast, "error");
     await status.handleLogout(false, repeatLogin);
     expect(submit).not.toHaveBeenCalled();
@@ -4418,7 +4442,9 @@ describe("<Status /> interactions", () => {
       disableLifecycleMethods: true,
     });
     const status = wrapper.instance();
-    status.loginFormRef = {current: {action: "https://[", submit: jest.fn()}};
+    status.loginFormRef = {
+      current: {getAttribute: () => "https://[", submit: jest.fn()},
+    };
     status.submitLogin({username: "test"});
     expect(props.setUserData).toHaveBeenCalledWith({
       username: "test",
@@ -4568,7 +4594,7 @@ describe("<Status /> login continuation", () => {
       disableLifecycleMethods: true,
     });
     const status = wrapper.instance();
-    status.loginFormRef.current = {submit: jest.fn()};
+    status.loginFormRef.current = {getAttribute: () => "", submit: jest.fn()};
     return {props, status};
   };
   const startContinuation = (username = "tester") => {

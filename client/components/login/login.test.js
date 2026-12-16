@@ -1212,7 +1212,7 @@ describe("<Login /> interactions", () => {
       <input name="password" type="hidden" value="" />,
       [<input name="zone" key="zone" type="hidden" value="zone_value" />],
     ]);
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().realmsRadiusLoginForm.current = mockRef;
     wrapper.instance().handleSubmit({preventDefault: () => {}});
     expect(mockRef.submit).toHaveBeenCalled();
@@ -1225,7 +1225,7 @@ describe("<Login /> interactions", () => {
     const submit = jest.fn();
     wrapper.setState({username: "realms@", password: "testing"});
     wrapper.instance().realmsRadiusLoginForm.current = {
-      action: "http://example.com",
+      getAttribute: () => "http://example.com",
       submit,
     };
     wrapper.instance().handleSubmit({preventDefault: jest.fn()});

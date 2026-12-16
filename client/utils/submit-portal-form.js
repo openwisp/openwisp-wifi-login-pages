@@ -1,26 +1,28 @@
 import {t} from "ttag";
-import logError from "./log-error";
 
 const submitPortalForm = (form, pageUrl = window.location.href) => {
   if (!form) return t`CP_SUBMIT_FAILED`;
   const page = new URL(pageUrl);
   let destination;
   try {
-    destination = new URL(form.action, page);
+    destination = new URL(form.getAttribute("action") || "", page);
   } catch {
+    console.error("Invalid captive portal form action");
     return t`CP_INVALID_URL`;
   }
   if (!["http:", "https:"].includes(destination.protocol)) {
+    console.error("Invalid captive portal form action");
     return t`CP_INVALID_URL`;
   }
   if (page.protocol === "https:" && destination.protocol === "http:") {
+    console.error("Blocked insecure captive portal form action");
     return t`CP_MIXED_CONTENT`;
   }
   try {
     form.submit();
     return null;
   } catch (error) {
-    logError(error, "Captive portal form submission failed");
+    console.error("Captive portal form submission failed", error);
     return t`CP_SUBMIT_FAILED`;
   }
 };
