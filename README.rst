@@ -7,9 +7,6 @@ openwisp-wifi-login-pages
 .. image:: https://coveralls.io/repos/github/openwisp/openwisp-wifi-login-pages/badge.svg
     :target: https://coveralls.io/github/openwisp/openwisp-wifi-login-pages
 
-.. image:: https://img.shields.io/librariesio/release/github/openwisp/openwisp-wifi-login-pages
-    :target: https://libraries.io/github/openwisp/openwisp-wifi-login-pages#repository_dependencies
-
 .. figure:: https://github.com/openwisp/openwisp-wifi-login-pages/raw/media/docs/login-desktop.png
     :target: https://github.com/openwisp/openwisp-wifi-login-pages/raw/media/docs/login-desktop.png
     :align: center
