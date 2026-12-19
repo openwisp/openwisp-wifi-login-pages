@@ -1,3 +1,4 @@
+/** @jest-environment-options {"url":"https://localhost/"} */
 /* eslint-disable prefer-promise-reject-errors */
 import axios from "axios";
 import {shallow, mount} from "enzyme";
@@ -1211,9 +1212,25 @@ describe("<Login /> interactions", () => {
       <input name="password" type="hidden" value="" />,
       [<input name="zone" key="zone" type="hidden" value="zone_value" />],
     ]);
-    const mockRef = {submit: jest.fn()};
+    const mockRef = {getAttribute: () => "", submit: jest.fn()};
     wrapper.instance().realmsRadiusLoginForm.current = mockRef;
     wrapper.instance().handleSubmit({preventDefault: () => {}});
     expect(mockRef.submit).toHaveBeenCalled();
+  });
+  it("blocks an HTTP realms form on an HTTPS page", () => {
+    props.settings.radius_realms = true;
+    const setLoading = jest.fn();
+    wrapper = shallow(<Login {...props} />, {context: {setLoading}});
+    const error = jest.spyOn(dependency.toast, "error");
+    const submit = jest.fn();
+    wrapper.setState({username: "realms@", password: "testing"});
+    wrapper.instance().realmsRadiusLoginForm.current = {
+      getAttribute: () => "http://example.com",
+      submit,
+    };
+    wrapper.instance().handleSubmit({preventDefault: jest.fn()});
+    expect(submit).not.toHaveBeenCalled();
+    expect(setLoading).toHaveBeenLastCalledWith(false);
+    expect(error).toHaveBeenCalledWith("CP_MIXED_CONTENT");
   });
 });
