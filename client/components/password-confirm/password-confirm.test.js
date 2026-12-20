@@ -340,6 +340,39 @@ describe("<PasswordConfirm /> interactions", () => {
           }),
       );
   });
+  it("should stop loading and show validation error for issue #1154 payload", () => {
+    const message =
+      "This password is too short. It must contain at least 8 characters.";
+    axios.mockImplementationOnce(() =>
+      Promise.reject({
+        response: {
+          data: {
+            new_password2: [message, "This password is too common."],
+          },
+        },
+      }),
+    );
+    wrapper.setState({
+      newPassword1: "123456",
+      newPassword2: "123456",
+    });
+    const {setLoading} = wrapper.instance().context;
+    const spyToastError = jest.spyOn(toast, "error");
+    spyToastError.mockClear();
+    return wrapper
+      .instance()
+      .handleSubmit({preventDefault: () => {}})
+      .then(() => {
+        wrapper.update();
+        expect(setLoading).toHaveBeenNthCalledWith(1, true);
+        expect(setLoading).toHaveBeenLastCalledWith(false);
+        expect(setLoading).toHaveBeenCalledTimes(2);
+        expect(spyToastError).toHaveBeenCalledWith(message);
+        expect(wrapper.instance().state.success).toBe(false);
+        expect(wrapper.instance().state.errors.nonField).toEqual(message);
+        expect(wrapper.find(".error.non-field .text").text()).toEqual(message);
+      });
+  });
   it("should set title", () => {
     const setTitleMock = wrapper.instance().props.setTitle.mock;
     expect(setTitleMock.calls.pop()).toEqual(["Reset Password", props.orgName]);
