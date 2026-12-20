@@ -54,7 +54,24 @@ describe("submitPortalForm", () => {
   });
   it("handles a missing form", () => {
     expect(submitPortalForm(null)).toBe("CP_SUBMIT_FAILED");
+    expect(consoleError).toHaveBeenCalledWith("Captive portal form is missing");
   });
+  it.each(["https://example.com", "http://example.com"])(
+    "checks the actual action when getAttribute is shadowed for %s",
+    (action) => {
+      const submit = jest.fn();
+      const form = createForm(action, submit);
+      const input = document.createElement("input");
+      input.name = "getAttribute";
+      form.appendChild(input);
+      Object.defineProperty(form, "getAttribute", {value: input});
+      const result = submitPortalForm(form, "https://portal.example/");
+      expect(result).toBe(
+        action.startsWith("https:") ? null : "CP_MIXED_CONTENT",
+      );
+      expect(submit).toHaveBeenCalledTimes(action.startsWith("https:") ? 1 : 0);
+    },
+  );
   it("handles a browser submission exception", () => {
     const form = createForm("https://example.com", () => {
       throw new Error("Submission failed");

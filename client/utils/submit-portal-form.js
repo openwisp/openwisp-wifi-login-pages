@@ -1,11 +1,17 @@
 import {t} from "ttag";
 
 const submitPortalForm = (form, pageUrl = window.location.href) => {
-  if (!form) return t`CP_SUBMIT_FAILED`;
+  if (!form) {
+    console.error("Captive portal form is missing");
+    return t`CP_SUBMIT_FAILED`;
+  }
   const page = new URL(pageUrl);
   let destination;
   try {
-    destination = new URL(form.getAttribute("action") || "", page);
+    destination = new URL(
+      Element.prototype.getAttribute.call(form, "action") || "",
+      page,
+    );
   } catch {
     console.error("Invalid captive portal form action");
     return t`CP_INVALID_URL`;

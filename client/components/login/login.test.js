@@ -32,6 +32,13 @@ const defaultConfig = getConfig("default", true);
 const loginForm = defaultConfig.components.login_form;
 loginForm.input_fields.phone_number =
   defaultConfig.components.registration_form.input_fields.phone_number;
+const createMockForm = (action = "", submit = jest.fn()) => {
+  const form = document.createElement("form");
+  form.setAttribute("action", action);
+  form.submit = submit;
+  return form;
+};
+
 const createTestProps = (props) => ({
   language: "en",
   orgSlug: "default",
@@ -1212,7 +1219,7 @@ describe("<Login /> interactions", () => {
       <input name="password" type="hidden" value="" />,
       [<input name="zone" key="zone" type="hidden" value="zone_value" />],
     ]);
-    const mockRef = {getAttribute: () => "", submit: jest.fn()};
+    const mockRef = createMockForm("", jest.fn());
     wrapper.instance().realmsRadiusLoginForm.current = mockRef;
     wrapper.instance().handleSubmit({preventDefault: () => {}});
     expect(mockRef.submit).toHaveBeenCalled();
@@ -1224,10 +1231,10 @@ describe("<Login /> interactions", () => {
     const error = jest.spyOn(dependency.toast, "error");
     const submit = jest.fn();
     wrapper.setState({username: "realms@", password: "testing"});
-    wrapper.instance().realmsRadiusLoginForm.current = {
-      getAttribute: () => "http://example.com",
+    wrapper.instance().realmsRadiusLoginForm.current = createMockForm(
+      "http://example.com",
       submit,
-    };
+    );
     wrapper.instance().handleSubmit({preventDefault: jest.fn()});
     expect(submit).not.toHaveBeenCalled();
     expect(setLoading).toHaveBeenLastCalledWith(false);
