@@ -41,6 +41,7 @@ import {
 import {storeValue} from "../../utils/synced-storage";
 import {gatewayRoute, requiresInternet} from "../../utils/payment";
 import routes from "../../constants/routes";
+import submitPortalForm from "../../utils/submit-portal-form";
 
 const PhoneInput = React.lazy(
   () => import(/* webpackChunkName: 'PhoneInput' */ "react-phone-input-2"),
@@ -238,7 +239,14 @@ export default class Login extends React.Component {
       this.waitToast = toast.info(t`PLEASE_WAIT`, {autoClose: 20000});
     }
     if (radius_realms && username.includes("@")) {
-      return this.realmsRadiusLoginForm.current.submit();
+      const error = submitPortalForm(this.realmsRadiusLoginForm.current);
+      if (error) {
+        this.dismissWait();
+        setLoading(false);
+        toast.error(error);
+        return false;
+      }
+      return undefined;
     }
     const headers = {
       "content-type": "application/x-www-form-urlencoded",

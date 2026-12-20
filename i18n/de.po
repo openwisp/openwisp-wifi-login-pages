@@ -779,3 +779,21 @@ msgstr "Verfolgen Sie, wie viel Zeit und Daten Sie genutzt haben"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Nutzungslimits werden zurückgesetzt in"
+
+#: client/utils/submit-portal-form.js:17
+msgid "CP_MIXED_CONTENT"
+msgstr "Diese sichere Seite kann kein Formular über HTTP senden. Bitten Sie die Netzwerkverwaltung, HTTPS zu aktivieren."
+
+#: client/utils/submit-portal-form.js:11
+#: client/utils/submit-portal-form.js:14
+msgid "CP_INVALID_URL"
+msgstr "Die Adresse des Anmeldeportals ist ungültig. Wenden Sie sich an die Netzwerkverwaltung."
+
+#: client/utils/submit-portal-form.js:5
+#: client/utils/submit-portal-form.js:24
+msgid "CP_SUBMIT_FAILED"
+msgstr "Das Formular des Anmeldeportals konnte nicht gesendet werden. Bitte versuchen Sie es erneut."
+
+#: client/components/status/status.js:743
+msgid "CP_LOGOUT_FAILED"
+msgstr "Sie wurden von dieser Website abgemeldet. Ihre WLAN-Sitzung ist möglicherweise noch aktiv."
