@@ -9,6 +9,7 @@ import getConfig from "../../utils/get-config";
 import logError from "../../utils/log-error";
 import tick from "../../utils/tick";
 import loadTranslation from "../../utils/load-translation";
+import handleLogout from "../../utils/handle-logout";
 import PasswordChange from "./password-change";
 import PasswordToggleIcon from "../../utils/password-toggle";
 import validateToken from "../../utils/validate-token";
@@ -27,6 +28,7 @@ const createTestProps = (props) => ({
   orgSlug: "default",
   orgName: "default name",
   passwordChange: defaultConfig.components.password_change_form,
+  captivePortalLoginForm: defaultConfig.components.captive_portal_login_form,
   cookies: new Cookies(),
   setTitle: jest.fn(),
   logout: jest.fn(),
@@ -65,11 +67,29 @@ describe("<PasswordChange /> rendering", () => {
     expect(wrapper).toMatchSnapshot();
   });
 
-  it("should not show 'cancel' button if password is expired", async () => {
+  it("should show logout button and password expired warning message if password is expired", async () => {
     props = createTestProps();
     props.userData.password_expired = true;
+    props.cookies.set(`${props.orgSlug}_macaddr`, "aa:bb:cc:dd:ee:ff");
     loadTranslation("en", "default");
     const wrapper = createShallow(props);
+    expect(wrapper.find("#password-expired-warning")).toHaveLength(1);
+    expect(wrapper.find(".row.logout button")).toHaveLength(1);
+    expect(wrapper.find(".row.cancel")).toHaveLength(0);
+    wrapper.find(".row.logout button").simulate("click");
+    expect(handleLogout).toHaveBeenCalledWith(
+      props.logout,
+      props.cookies,
+      props.orgSlug,
+      props.setUserData,
+      props.userData,
+      true,
+      expect.any(Function),
+    );
+    handleLogout.mock.calls[0][6]();
+    expect(props.navigate).toHaveBeenCalledWith(
+      "/default/status?macaddr=aa%3Abb%3Acc%3Add%3Aee%3Aff",
+    );
     expect(wrapper).toMatchSnapshot();
   });
 });

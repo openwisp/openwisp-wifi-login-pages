@@ -426,6 +426,26 @@ describe("<OrganizationWrapper /> interactions", () => {
     expect(JSON.stringify(elements[2])).toEqual(JSON.stringify(<Footer />));
   });
 
+  it("redirects authenticated expired-password users away from the logout route", () => {
+    const expiredProps = createTestProps({
+      organization: {
+        ...props.organization,
+        configuration: {
+          ...props.organization.configuration,
+          userData: {...userData, password_expired: true},
+        },
+      },
+    });
+    const expiredWrapper = shallow(<OrganizationWrapper {...expiredProps} />);
+    expiredWrapper.setState({translationLoaded: true, configLoaded: true});
+    const logoutRoute = expiredWrapper
+      .find(Route)
+      .findWhere((route) => route.prop("path") === "logout");
+    expect(logoutRoute.prop("element")).toEqual(
+      <Navigate to="/default/status" />,
+    );
+  });
+
   it("cleans continuation params from authenticated login redirects", () => {
     const search = "?n=pay&sid=short-secret&sesame=long-secret&gw_id=portal-1";
     wrapper.setProps({location: {pathname: "", search}});

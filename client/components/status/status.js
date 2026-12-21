@@ -264,6 +264,18 @@ export default class Status extends React.Component {
         });
         ({userData} = this.props);
       }
+
+      if (mustLogout) {
+        if (isReturningFromSynchronousLogout) {
+          this.repeatLogin = Boolean(repeatLogin);
+          this.setState({loggedOut: true});
+          await this.handleLogoutIframe();
+        } else {
+          await this.handleLogout(false, repeatLogin);
+        }
+        return;
+      }
+
       if (userData.password_expired === true) {
         toast.warning(t`PASSWORD_EXPIRED`);
         setUserData({
@@ -304,19 +316,6 @@ export default class Status extends React.Component {
 
       // stop here if user is banned
       if (is_active === false) {
-        return;
-      }
-
-      if (mustLogout) {
-        if (isReturningFromSynchronousLogout) {
-          // Complete the logout iframe after synchronous form submission
-          // reloads the page, without submitting the logout form again.
-          this.repeatLogin = Boolean(repeatLogin);
-          this.setState({loggedOut: true});
-          await this.handleLogoutIframe();
-        } else {
-          await this.handleLogout(false, repeatLogin);
-        }
         return;
       }
 

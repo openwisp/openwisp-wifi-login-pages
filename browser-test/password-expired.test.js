@@ -55,6 +55,28 @@ describe("Selenium tests for expired password flow />", () => {
       "Your password has expired, please update it.",
     );
 
+    const warningBox = await getElementByCss(
+      driver,
+      "#password-expired-warning",
+    );
+    await driver.wait(until.elementIsVisible(warningBox));
+    expect(await warningBox.getText()).toEqual(
+      "Your password has expired, please update it.",
+    );
+
+    const logoutButton = await getElementByCss(driver, ".row.logout button");
+    await logoutButton.click();
+    await driver.wait(until.urlContains("/default/login"), 10000);
+    await getElementByCss(driver, "input#username");
+
+    username = await getElementByCss(driver, "input#username");
+    await username.sendKeys(data.expiredPasswordUser.email);
+    password = await getElementByCss(driver, "input#password");
+    await password.sendKeys(data.expiredPasswordUser.password);
+    submitBtn = await getElementByCss(driver, "input[type=submit]");
+    await submitBtn.click();
+    await driver.wait(until.urlContains("change-password"), 5000);
+
     // Try visiting the status page, but the user should redirected
     // back to change password page
     await driver.get(urls.status);
