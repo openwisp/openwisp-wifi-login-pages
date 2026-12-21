@@ -14,6 +14,67 @@ const CssMinimizerPlugin = require("css-minimizer-webpack-plugin");
 const CURRENT_WORKING_DIR = process.cwd();
 const DEFAULT_PORT = 8080;
 const DEFAULT_SERVER_URL = "http://localhost:3030";
+
+/**
+ * Dev-only: re-runs setup when organizations/ changes, so the generated files
+ * the server and assets need stay up to date.
+ */
+class OrganizationsWatchPlugin {
+  apply(compiler) {
+    const organizationsDir = path.resolve(CURRENT_WORKING_DIR, "organizations");
+    const organizationsFile = path.join(setup.clientDir, "organizations.json");
+    const isInOrganizations = (filePath) => {
+      const rel = path.relative(organizationsDir, filePath);
+      // "" is the directory itself (new organization); outside starts with "../"
+      return (
+        rel !== ".." &&
+        !rel.startsWith(`..${path.sep}`) &&
+        !path.isAbsolute(rel)
+      );
+    };
+    // the shared defaults apply to every organization
+    const isConfigSource = (filePath) =>
+      isInOrganizations(filePath) || filePath === setup.defaultConfigFile;
+    compiler.hooks.watchRun.tap("OrganizationsWatchPlugin", (comp) => {
+      const changed = [
+        ...(comp.modifiedFiles || []),
+        ...(comp.removedFiles || []),
+      ];
+      if (!changed.some(isConfigSource)) return;
+      let errors;
+      try {
+        ({errors} = setup.writeConfigurations({skipOnError: true}));
+      } catch (err) {
+        // a throw here would stop webpack from watching
+        console.error(
+          "[OrganizationsWatchPlugin] could not update generated files:",
+          err,
+        );
+        return;
+      }
+      if (errors.length) {
+        console.warn(
+          "[OrganizationsWatchPlugin] organizations/ has errors, generated files were not updated.",
+        );
+        return;
+      }
+      // written after the watcher's snapshot: make webpack re-read them
+      const generated = [
+        setup.clientConfigsDir,
+        organizationsFile,
+        path.join(setup.clientDir, "assets"),
+      ];
+      const isGenerated = (p) =>
+        generated.some((g) => p === g || p.startsWith(`${g}${path.sep}`));
+      const forget = (map) =>
+        map && new Map([...map].filter(([p]) => !isGenerated(p)));
+      comp.fileTimestamps = forget(comp.fileTimestamps);
+      comp.contextTimestamps = forget(comp.contextTimestamps);
+      if (comp.inputFileSystem.purge) comp.inputFileSystem.purge(generated);
+    });
+  }
+}
+
 let minimizers = [];
 
 module.exports = (env, argv) => {
@@ -48,6 +109,20 @@ module.exports = (env, argv) => {
       minRatio: 0.9,
     }),
   ];
+
+  // dev only: rebuild when organizations/ changes
+  const rules = [];
+  if (argv.mode === "development") {
+    plugins.push(new OrganizationsWatchPlugin());
+    rules.push({
+      test: /\.json$/,
+      include: [
+        path.resolve(CURRENT_WORKING_DIR, "client/configs"),
+        path.resolve(CURRENT_WORKING_DIR, "client/organizations.json"),
+      ],
+      use: [path.resolve(__dirname, "organization-config-loader.js")],
+    });
+  }
 
   let cssLoaders = ["style-loader", "css-loader"];
 
@@ -104,6 +179,10 @@ module.exports = (env, argv) => {
 
   return {
     target: ["web", "es5"],
+    // also watch organization folders linked into organizations/
+    ...(argv.mode === "development" && {
+      watchOptions: {followSymlinks: true},
+    }),
     cache: {
       type: "filesystem",
     },
@@ -164,6 +243,7 @@ module.exports = (env, argv) => {
           test: /\.(eot|svg|ttf|woff|woff2)$/,
           type: "asset",
         },
+        ...rules,
       ],
     },
     plugins: plugins,
