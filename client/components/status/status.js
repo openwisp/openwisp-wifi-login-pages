@@ -588,7 +588,7 @@ export default class Status extends React.Component {
   }
 
   async getUserRadiusSessions(params) {
-    const {cookies, orgSlug, logout, userData} = this.props;
+    const {cookies, orgSlug, logout, userData, setUserData} = this.props;
     const url = getUserRadiusSessionsUrl(orgSlug);
     const auth_token = cookies.get(`${orgSlug}_auth_token`);
     handleSession(orgSlug, auth_token, cookies);
@@ -628,6 +628,18 @@ export default class Status extends React.Component {
         error.response &&
         (error.response.status === 401 || error.response.status === 403)
       ) {
+        const pendingUserKey = `${orgSlug}_pending_user`;
+        if (
+          this.pendingUser ||
+          localStorage.getItem(pendingUserKey) ||
+          (userData && userData.pendingUser)
+        ) {
+          this.pendingUser = null;
+          localStorage.removeItem(pendingUserKey);
+          if (userData && userData.pendingUser) {
+            setUserData({...userData, pendingUser: undefined});
+          }
+        }
         logout(cookies, orgSlug);
         toast.error(t`ERR_OCCUR`, {
           onOpen: () => toast.dismiss(mainToastId),
@@ -644,6 +656,7 @@ export default class Status extends React.Component {
       orgSlug,
       logout,
       userData,
+      setUserData,
       settings,
       statusPage,
       planExhausted,
@@ -713,6 +726,18 @@ export default class Status extends React.Component {
           // Logout only if unauthorized or forbidden
           this.setStateSafe({showUsageOverview: false});
           if (error.response.status === 401 || error.response.status === 403) {
+            const pendingUserKey = `${orgSlug}_pending_user`;
+            if (
+              this.pendingUser ||
+              localStorage.getItem(pendingUserKey) ||
+              (userData && userData.pendingUser)
+            ) {
+              this.pendingUser = null;
+              localStorage.removeItem(pendingUserKey);
+              if (userData && userData.pendingUser) {
+                setUserData({...userData, pendingUser: undefined});
+              }
+            }
             logout(cookies, orgSlug);
             toast.error(t`ERR_OCCUR`, {
               onOpen: () => toast.dismiss(mainToastId),
@@ -838,8 +863,9 @@ export default class Status extends React.Component {
       localStorage.setItem("userAutoLogin", String(userAutoLogin));
     }
     setLoading(true);
+    const wasSwitching = Boolean(this.pendingUser);
     const lookupOk = await this.getUserActiveRadiusSessions(params);
-    if (lookupOk === false && this.pendingUser) {
+    if (lookupOk === false && wasSwitching) {
       setLoading(false);
       return;
     }

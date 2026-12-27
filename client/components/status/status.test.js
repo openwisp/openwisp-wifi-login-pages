@@ -3292,6 +3292,55 @@ describe("<Status /> interactions", () => {
     });
     expect(prop.logout).not.toHaveBeenCalled();
   });
+  it.each([401, 403])(
+    "should stop handleLogout after %s session lookup failure with pendingUser without double logout",
+    async (statusCode) => {
+      const pendingUser = {
+        username: "alice",
+        auth_token: "alice_token",
+        expiresAt: Date.now() + 60000,
+      };
+      localStorage.setItem("default_pending_user", JSON.stringify(pendingUser));
+      const successToastSpy = jest.spyOn(toast, "success");
+      try {
+        axios.mockImplementationOnce(() =>
+          Promise.reject({
+            response: {
+              status: statusCode,
+              data: {
+                error: statusCode === 401 ? "Unauthorized" : "Forbidden",
+              },
+            },
+          }),
+        );
+        const setLoading = jest.fn();
+        const prop = createTestProps({
+          userData: {...responseData, username: "bob", pendingUser},
+        });
+        wrapper = shallow(<Status {...prop} />, {
+          context: {setLoading},
+          disableLifecycleMethods: true,
+        });
+        const status = wrapper.instance();
+        status.pendingUser = pendingUser;
+
+        await status.handleLogout(false);
+
+        expect(prop.logout).toHaveBeenCalledTimes(1);
+        expect(prop.logout).toHaveBeenCalledWith(
+          expect.any(Cookies),
+          "default",
+        );
+        expect(successToastSpy).not.toHaveBeenCalled();
+        expect(setLoading).toHaveBeenLastCalledWith(false);
+        expect(localStorage.getItem("default_pending_user")).toBeNull();
+        expect(status.pendingUser).toBeNull();
+      } finally {
+        successToastSpy.mockRestore();
+        localStorage.removeItem("default_pending_user");
+      }
+    },
+  );
   it("should restore logout_method into localStorage if present on newUser", async () => {
     localStorage.clear();
     const pendingUser = {
@@ -3477,6 +3526,148 @@ describe("<Status /> interactions", () => {
     toast.error.mock.calls.pop()[1].onOpen();
     expect(toast.dismiss).toHaveBeenCalledWith("main_toast_id");
   });
+  it.each([401, 403])(
+    "should clear pendingUser without readyAt and unmount safely on getUserRadiusSessions %s",
+    async (statusCode) => {
+      const pendingUser = {
+        username: "alice",
+        auth_token: "alice_token",
+        expiresAt: Date.now() + 60000,
+      };
+      localStorage.setItem("default_pending_user", JSON.stringify(pendingUser));
+      try {
+        axios.mockImplementationOnce(() =>
+          Promise.reject({
+            response: {
+              status: statusCode,
+              data: {
+                error: statusCode === 401 ? "Unauthorized" : "Forbidden",
+              },
+            },
+          }),
+        );
+        const prop = createTestProps({
+          userData: {...responseData, username: "bob", pendingUser},
+        });
+        wrapper = shallow(<Status {...prop} />, {
+          context: {setLoading: jest.fn()},
+          disableLifecycleMethods: true,
+        });
+        const status = wrapper.instance();
+        status.pendingUser = pendingUser;
+        let recordAtLogout;
+        let pendingUserAtLogout;
+        prop.logout.mockImplementation(() => {
+          recordAtLogout = localStorage.getItem("default_pending_user");
+          pendingUserAtLogout = status.pendingUser;
+          status.componentWillUnmount();
+        });
+
+        await status.getUserRadiusSessions({is_open: true});
+
+        expect(prop.logout).toHaveBeenCalledWith(
+          expect.any(Cookies),
+          "default",
+        );
+        expect(recordAtLogout).toBeNull();
+        expect(pendingUserAtLogout).toBeNull();
+        expect(localStorage.getItem("default_pending_user")).toBeNull();
+        expect(status.pendingUser).toBeNull();
+        expect(prop.setUserData).toHaveBeenCalledWith(
+          expect.objectContaining({
+            username: "bob",
+            pendingUser: undefined,
+          }),
+        );
+      } finally {
+        localStorage.removeItem("default_pending_user");
+      }
+    },
+  );
+  it.each([401, 403])(
+    "should clear pendingUser without readyAt and unmount safely on getUserRadiusUsage %s",
+    async (statusCode) => {
+      const pendingUser = {
+        username: "alice",
+        auth_token: "alice_token",
+        expiresAt: Date.now() + 60000,
+      };
+      localStorage.setItem("default_pending_user", JSON.stringify(pendingUser));
+      try {
+        axios.mockImplementationOnce(() =>
+          Promise.reject({
+            response: {
+              status: statusCode,
+              data: {
+                error: statusCode === 401 ? "Unauthorized" : "Forbidden",
+              },
+            },
+          }),
+        );
+        const prop = createTestProps({
+          userData: {...responseData, username: "bob", pendingUser},
+        });
+        wrapper = shallow(<Status {...prop} />, {
+          context: {setLoading: jest.fn()},
+          disableLifecycleMethods: true,
+        });
+        const status = wrapper.instance();
+        status.pendingUser = pendingUser;
+        let recordAtLogout;
+        let pendingUserAtLogout;
+        prop.logout.mockImplementation(() => {
+          recordAtLogout = localStorage.getItem("default_pending_user");
+          pendingUserAtLogout = status.pendingUser;
+          status.componentWillUnmount();
+        });
+
+        await status.getUserRadiusUsage();
+
+        expect(prop.logout).toHaveBeenCalledWith(
+          expect.any(Cookies),
+          "default",
+        );
+        expect(recordAtLogout).toBeNull();
+        expect(pendingUserAtLogout).toBeNull();
+        expect(localStorage.getItem("default_pending_user")).toBeNull();
+        expect(status.pendingUser).toBeNull();
+        expect(prop.setUserData).toHaveBeenCalledWith(
+          expect.objectContaining({
+            username: "bob",
+            pendingUser: undefined,
+          }),
+        );
+      } finally {
+        localStorage.removeItem("default_pending_user");
+      }
+    },
+  );
+  it.each([401, 403])(
+    "should not call setUserData when getUserRadiusUsage returns %s without pendingUser",
+    async (statusCode) => {
+      localStorage.removeItem("default_pending_user");
+      axios.mockImplementationOnce(() =>
+        Promise.reject({
+          response: {
+            status: statusCode,
+            data: {
+              error: statusCode === 401 ? "Unauthorized" : "Forbidden",
+            },
+          },
+        }),
+      );
+      const prop = createTestProps();
+      wrapper = shallow(<Status {...prop} />, {
+        context: {setLoading: jest.fn()},
+        disableLifecycleMethods: true,
+      });
+
+      await wrapper.instance().getUserRadiusUsage();
+
+      expect(prop.logout).toHaveBeenCalledWith(expect.any(Cookies), "default");
+      expect(prop.setUserData).not.toHaveBeenCalled();
+    },
+  );
   it("should return if repeatLogin is true in handleLogout", async () => {
     validateToken.mockReturnValue(true);
     const prop = createTestProps();
