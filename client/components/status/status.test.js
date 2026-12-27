@@ -2978,6 +2978,42 @@ describe("<Status /> interactions", () => {
     expect(loginMockRef.submit).toHaveBeenCalledTimes(1);
   });
 
+  it("should keep pendingUser resumable if logout unmounts Status", async () => {
+    const pendingUser = {
+      username: "alice",
+      auth_token: "alice_token",
+      expiresAt: Date.now() + 60000,
+    };
+    localStorage.setItem("default_pending_user", JSON.stringify(pendingUser));
+    validateToken.mockImplementationOnce(
+      async (cookies, orgSlug, setUserData, userData, logout) => {
+        logout(cookies, orgSlug);
+        return false;
+      },
+    );
+    const prop = createTestProps({
+      userData: {...responseData, username: "bob", pendingUser},
+    });
+    wrapper = shallow(<Status {...prop} />, {
+      context: {setLoading: jest.fn()},
+      disableLifecycleMethods: true,
+    });
+    const status = wrapper.instance();
+    let recordAtLogout;
+    prop.logout.mockImplementation(() => {
+      recordAtLogout = JSON.parse(localStorage.getItem("default_pending_user"));
+      status.componentWillUnmount();
+    });
+
+    status.componentDidMount();
+    await tick();
+
+    expect(prop.logout).toHaveBeenCalled();
+    expect(recordAtLogout.readyAt).toEqual(expect.any(Number));
+    expect(localStorage.getItem("default_pending_user")).not.toBeNull();
+    localStorage.removeItem("default_pending_user");
+  });
+
   it("should apply pendingUser when previous user token validation fails", async () => {
     validateToken.mockImplementationOnce(
       async (cookies, orgSlug, setUserData, userData, logout) => {

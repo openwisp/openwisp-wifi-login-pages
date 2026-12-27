@@ -224,12 +224,26 @@ export default class Status extends React.Component {
       validatedUserData = data;
       setUserData(data);
     };
+    const logoutWithPendingUser = (...args) => {
+      if (this.pendingUser && !isPendingUserExpired(this.pendingUser)) {
+        const expiresAt = this.pendingUser.expiresAt || Date.now() + 60000;
+        localStorage.setItem(
+          pendingUserKey,
+          JSON.stringify({
+            ...this.pendingUser,
+            readyAt: Date.now(),
+            expiresAt,
+          }),
+        );
+      }
+      return logout(...args);
+    };
     const isValid = await validateToken(
       cookies,
       orgSlug,
       captureSetUserData,
       userData,
-      logout,
+      logoutWithPendingUser,
       language,
     );
 
