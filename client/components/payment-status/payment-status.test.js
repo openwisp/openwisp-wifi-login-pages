@@ -3016,4 +3016,47 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(props.navigate).not.toHaveBeenCalled();
     expect(readPaymentReturnContext("default").paymentId).toBe("new-payment");
   });
+
+  it("checks the cancelled payment again when a success return is processing", async () => {
+    jest.useFakeTimers();
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {
+        ...responseData,
+        is_verified: true,
+        auth_token: "token",
+        in_upgrade: true,
+        payment_id: "payment-id",
+      },
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    getPaymentStatus
+      .mockResolvedValueOnce({status: "processing"})
+      .mockResolvedValueOnce({status: "failed", reason: "cancelled"});
+    validateToken.mockResolvedValue(true);
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "success"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+    resolveCancellation({});
+    await cancellation;
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/cancelled");
+  });
 });

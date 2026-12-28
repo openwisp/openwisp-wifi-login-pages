@@ -492,9 +492,12 @@ export default class PaymentStatus extends React.Component {
     });
     // Clear persisted proceedToPayment flag
     clearStoredValue(`${orgSlug}_proceedToPayment`, cookies);
+    // A success return still needs its payment ID to verify the cancelled order.
+    const {params: currentParams} = this.props;
     if (
       !routeChanged ||
-      readPaymentReturnContext(orgSlug)?.paymentId === userData.payment_id
+      (currentParams.status !== "success" &&
+        readPaymentReturnContext(orgSlug)?.paymentId === userData.payment_id)
     ) {
       clearPaymentReturnContext(orgSlug);
     }
