@@ -3,6 +3,7 @@ import {t} from "ttag";
 import {toast} from "react-toastify";
 import {paymentStatusUrl} from "../constants";
 import logError from "./log-error";
+import {confirmPaymentReturn} from "./payment";
 
 export const getPaymentStatus = async (orgSlug, paymentId, tokenInfo) => {
   const url = paymentStatusUrl(orgSlug, paymentId);
@@ -17,7 +18,7 @@ export const getPaymentStatus = async (orgSlug, paymentId, tokenInfo) => {
       url,
     });
     if (response.status === 200) {
-      if (response.data.message) {
+      if (response.data.message && response.data.status !== "processing") {
         if (response.data.status === "failed") {
           toast.error(response.data.message);
         } else {
@@ -46,13 +47,16 @@ const getPaymentStatusRedirectUrl = async (
   switch (paymentStatus) {
     case "waiting":
       return `/${orgSlug}/payment/draft`;
+    case "processing":
+      return `/${orgSlug}/payment/success`;
     case "success":
+      // The return page can skip its status request only after fulfillment.
+      confirmPaymentReturn(orgSlug, paymentId);
       if (setUserData && userData) {
         setUserData({
           ...userData,
           is_verified: true,
           payment_url: null,
-          mustLogin: true,
           // For refreshing of radius_user_token which is required
           // when the user is upgrading from the status modal after
           // exhausting limits on their current plan.

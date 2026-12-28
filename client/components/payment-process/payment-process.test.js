@@ -16,8 +16,8 @@ import validateToken from "../../utils/validate-token";
 import loadTranslation from "../../utils/load-translation";
 import {
   clearPaymentReturnContext,
+  readPaymentReturnContext,
   storePaymentReturnContext,
-  takePaymentReturnContext,
 } from "../../utils/payment";
 import PaymentStatus from "../payment-status/payment-status";
 
@@ -79,7 +79,7 @@ describe("Test <PaymentProcess /> cases", () => {
   });
 
   afterEach(() => {
-    clearPaymentReturnContext();
+    clearPaymentReturnContext("default");
     jest.clearAllMocks();
     jest.resetAllMocks();
     jest.restoreAllMocks();
@@ -180,7 +180,7 @@ describe("Test <PaymentProcess /> cases", () => {
     expect(setLoading).toHaveBeenCalledTimes(2);
     expect(setState).not.toHaveBeenCalled();
     expect(props.setUserData).not.toHaveBeenCalled();
-    expect(takePaymentReturnContext()).toBe(null);
+    expect(readPaymentReturnContext("default")).toBeNull();
     expect(addEventListener).not.toHaveBeenCalledWith(
       "message",
       paymentProcess.handlePostMessage,
@@ -311,6 +311,109 @@ describe("Test <PaymentProcess /> cases", () => {
     );
   });
 
+  it("retains the iframe payment ID and ignores duplicate close messages", async () => {
+    props = createTestProps({
+      userData: {
+        ...responseData,
+        auth_token: "token",
+        in_upgrade: true,
+        payment_requires_internet: false,
+      },
+    });
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    axios.mockResolvedValue({status: 200, data: {status: "success"}});
+    wrapper = shallow(<PaymentProcess {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const event = {
+      data: {type: "paymentClose", message: {paymentId: "payment-id"}},
+      origin: window.location.origin,
+    };
+    await wrapper.instance().handlePostMessage(event);
+    await wrapper.instance().handlePostMessage(event);
+    expect(axios).toHaveBeenCalledTimes(1);
+    expect(props.navigate).toHaveBeenCalledTimes(1);
+    expect(readPaymentReturnContext("default")).toEqual({
+      paymentId: "payment-id",
+      inUpgrade: true,
+      paymentRequiresInternet: false,
+    });
+  });
+
+  it("keeps a paid iframe return available for a fulfillment check", async () => {
+    props = createTestProps({
+      userData: {...responseData, auth_token: "token"},
+    });
+    axios.mockResolvedValue({status: 200, data: {status: "processing"}});
+    wrapper = shallow(<PaymentProcess {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().handlePostMessage({
+      data: {type: "paymentClose", message: {paymentId: "payment-id"}},
+      origin: window.location.origin,
+    });
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/success");
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+
+    wrapper = shallow(
+      <PaymentStatus {...props} params={{status: "success"}} />,
+      {
+        context: loadingContextValue,
+        disableLifecycleMethods: true,
+      },
+    );
+    await wrapper.instance().componentDidMount();
+    expect(axios).toHaveBeenCalledTimes(2);
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(wrapper.find("button")).toHaveLength(0);
+    wrapper.instance().componentWillUnmount();
+  });
+
+  it("ignores an iframe close message for an earlier payment", async () => {
+    props = createTestProps({
+      userData: {...responseData, payment_id: "current-payment"},
+    });
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    wrapper = shallow(<PaymentProcess {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().handlePostMessage({
+      data: {type: "paymentClose", message: {paymentId: "old-payment"}},
+      origin: window.location.origin,
+    });
+    expect(axios).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe(
+      "current-payment",
+    );
+  });
+
+  it("uses the retained payment ID to reject a stale iframe message after refresh", async () => {
+    props = createTestProps({userData: responseData});
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "current-payment"},
+      props.settings,
+      props.orgSlug,
+    );
+    wrapper = shallow(<PaymentProcess {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().handlePostMessage({
+      data: {type: "paymentClose", message: {paymentId: "old-payment"}},
+      origin: window.location.origin,
+    });
+    expect(axios).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe(
+      "current-payment",
+    );
+  });
+
   it.each([
     // A failed registration returns to the failed payment page.
     ["a failed registration", "failed", false, {status: "failed"}],
@@ -410,7 +513,7 @@ describe("Test <PaymentProcess /> cases", () => {
     });
     wrapper.instance().redirectToPaymentUrl = jest.fn();
     await tick();
-    expect(takePaymentReturnContext()).toEqual(
+    expect(readPaymentReturnContext("default")).toEqual(
       expect.objectContaining({
         inUpgrade: true,
         paymentRequiresInternet: false,
@@ -447,8 +550,7 @@ describe("Test <PaymentProcess /> cases", () => {
       const redirectToPaymentUrl = jest
         .spyOn(PaymentProcess.prototype, "redirectToPaymentUrl")
         .mockImplementation(() => {
-          redirectContext = takePaymentReturnContext();
-          storePaymentReturnContext(pendingUser, settings);
+          redirectContext = readPaymentReturnContext("default");
         });
       wrapper = shallow(<PaymentProcess {...props} />, {
         context: loadingContextValue,
@@ -458,16 +560,20 @@ describe("Test <PaymentProcess /> cases", () => {
       wrapper.setProps({userData: pendingUser});
       finishValidation(true);
       await tick();
-      const expectedContext = {inUpgrade: true, paymentRequiresInternet: false};
+      const expectedContext = {
+        inUpgrade: true,
+        paymentId: "payment-id",
+        paymentRequiresInternet: false,
+      };
       expect(wrapper.find("iframe")).toHaveLength(paymentIframe ? 1 : 0);
       expect(redirectToPaymentUrl.mock.calls).toEqual(
         paymentIframe ? [] : [[pendingUser.payment_url]],
       );
       expect(redirectContext).toEqual(paymentIframe ? null : expectedContext);
-      expect(takePaymentReturnContext()).toEqual(expectedContext);
-      storePaymentReturnContext(pendingUser, settings);
+      expect(readPaymentReturnContext("default")).toEqual(expectedContext);
       const completedUser = {
         ...pendingUser,
+        auth_token: "test-token",
         in_upgrade: undefined,
         payment_url: null,
         payment_requires_internet: undefined,
@@ -478,15 +584,16 @@ describe("Test <PaymentProcess /> cases", () => {
         params: {status: "success"},
       };
       validateToken.mockResolvedValue(true);
+      axios.mockResolvedValue({status: 200, data: {status: "success"}});
       wrapper = shallow(<PaymentStatus {...statusProps} />, {
         context: loadingContextValue,
       });
       await tick();
       expect(props.setUserData).toHaveBeenCalledWith({
         ...completedUser,
-        mustLogin: true,
-        mustLogout: false,
-        repeatLogin: false,
+        mustLogin: false,
+        mustLogout: true,
+        repeatLogin: true,
       });
     },
   );
@@ -495,6 +602,7 @@ describe("Test <PaymentProcess /> cases", () => {
     storePaymentReturnContext(
       {in_upgrade: true, payment_requires_internet: false},
       {},
+      "default",
     );
     props = createTestProps({
       userData: {},
@@ -505,7 +613,7 @@ describe("Test <PaymentProcess /> cases", () => {
       context: loadingContextValue,
     });
     await tick();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -515,6 +623,7 @@ describe("Test <PaymentProcess /> cases", () => {
     storePaymentReturnContext(
       {in_upgrade: true, payment_requires_internet: false},
       {},
+      "default",
     );
     props = createTestProps({
       userData: {},
@@ -525,7 +634,7 @@ describe("Test <PaymentProcess /> cases", () => {
       context: loadingContextValue,
     });
     await tick();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -551,7 +660,7 @@ describe("Test <PaymentProcess /> cases", () => {
       context: loadingContextValue,
     });
     await tick();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -595,7 +704,7 @@ describe("Test <PaymentProcess /> cases", () => {
     const redirectToPaymentUrl = jest
       .spyOn(PaymentProcess.prototype, "redirectToPaymentUrl")
       .mockImplementation(() => {
-        expect(takePaymentReturnContext()).toEqual({
+        expect(readPaymentReturnContext("default")).toEqual({
           inUpgrade: true,
           paymentRequiresInternet: false,
         });
@@ -624,6 +733,7 @@ describe("Test <PaymentProcess /> cases", () => {
     storePaymentReturnContext(
       {in_upgrade: true, payment_requires_internet: false},
       {},
+      "default",
     );
     props = createTestProps({userData: {}});
     wrapper = shallow(<PaymentProcess {...props} />, {
@@ -644,7 +754,7 @@ describe("Test <PaymentProcess /> cases", () => {
     expect(wrapper.find("Navigate").prop("to")).toBe(
       "/default/payment/gateway",
     );
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -674,7 +784,7 @@ describe("Test <PaymentProcess /> cases", () => {
       return true;
     });
     await wrapper.instance().componentDidMount();
-    expect(takePaymentReturnContext()).toEqual(
+    expect(readPaymentReturnContext("default")).toEqual(
       expect.objectContaining({
         inUpgrade: true,
         paymentRequiresInternet: false,
@@ -700,7 +810,7 @@ describe("Test <PaymentProcess /> cases", () => {
       return true;
     });
     await wrapper.instance().componentDidMount();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -730,7 +840,7 @@ describe("Test <PaymentProcess /> cases", () => {
       return true;
     });
     await wrapper.instance().componentDidMount();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -755,7 +865,7 @@ describe("Test <PaymentProcess /> cases", () => {
       return true;
     });
     await wrapper.instance().componentDidMount();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -771,7 +881,7 @@ describe("Test <PaymentProcess /> cases", () => {
       context: loadingContextValue,
     });
     await tick();
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: true,
     });

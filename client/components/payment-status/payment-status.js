@@ -12,18 +12,24 @@ import validateToken from "../../utils/validate-token";
 import handleLogout from "../../utils/handle-logout";
 import cancelUpgradePlan from "../../utils/cancel-upgrade-plan";
 import logError from "../../utils/log-error";
+import {getPaymentStatus} from "../../utils/get-payment-status";
 import {storeValue, clearStoredValue} from "../../utils/synced-storage";
+import {sessionStorage} from "../../utils/storage";
 import {
   clearPaymentReturnContext,
   gatewayRoute,
   getGateways,
   getPaymentRoute,
   requiresInternet,
+  readPaymentReturnContext,
   selectGateway,
-  takePaymentReturnContext,
+  takeConfirmedPaymentReturn,
 } from "../../utils/payment";
 import routes from "../../constants/routes";
 import PaymentGateway from "../payment-gateway";
+
+const fulfillmentRetryDelay = 2000;
+const maxFulfillmentRetries = 10;
 
 export default class PaymentStatus extends React.Component {
   constructor(props) {
@@ -35,11 +41,12 @@ export default class PaymentStatus extends React.Component {
       submittingGateway: false,
       gatewayError: false,
       cancellationError: false,
+      statusError: false,
     };
     this.paymentReturnUrlInput = React.createRef();
     this.isComponentMounted = true;
+    this.fulfillmentRetry = null;
     this.gatewaySelectionId = 0;
-    this.wasUpgrade = false;
     this.paymentProceedHandler = this.paymentProceedHandler.bind(this);
     this.copyPaymentReturnUrl = this.copyPaymentReturnUrl.bind(this);
     this.selectGateway = this.selectGateway.bind(this);
@@ -47,17 +54,81 @@ export default class PaymentStatus extends React.Component {
   }
 
   async componentDidMount() {
-    const {cookies, orgSlug, setUserData, userData, logout, language, params} =
-      this.props;
-    const {setLoading} = this.context;
-    this.wasUpgrade = Boolean(userData.in_upgrade);
+    await this.loadPaymentStatus();
+  }
 
-    setLoading(true);
-    const isTokenValid = await validateToken(
+  async loadPaymentStatus(retries = 0) {
+    const {
       cookies,
       orgSlug,
       setUserData,
       userData,
+      logout,
+      language,
+      params,
+      navigate,
+    } = this.props;
+    const {setLoading} = this.context;
+    const {status} = params;
+    // The token refresh can clear in_upgrade before we decide whether to reconnect.
+    const wasInUpgrade = Boolean(userData.in_upgrade);
+    this.setState({statusError: false});
+    setLoading(true);
+    // The gateway return URL alone does not prove that the new plan is active.
+    const paymentReturnContext =
+      status === "success" ? readPaymentReturnContext(orgSlug) : null;
+    const paymentId = paymentReturnContext && paymentReturnContext.paymentId;
+    let paymentConfirmed = false;
+    let payment;
+    if (paymentId) {
+      // The iframe already checked with the backend. Hosted returns must check here.
+      paymentConfirmed = takeConfirmedPaymentReturn(orgSlug, paymentId);
+      const tokenValue =
+        sessionStorage.getItem(`${orgSlug}_auth_token`) ||
+        userData.auth_token ||
+        cookies.get(`${orgSlug}_auth_token`);
+      if (!paymentConfirmed && tokenValue) {
+        payment = await getPaymentStatus(orgSlug, paymentId, {
+          tokenType: "Bearer",
+          tokenValue,
+        });
+        paymentConfirmed = Boolean(payment && payment.status === "success");
+      }
+    }
+    if (!this.isComponentMounted) {
+      setLoading(false);
+      return;
+    }
+    const {params: latestParams} = this.props;
+    if (status !== latestParams.status) {
+      return;
+    }
+    const awaitingFulfillment = payment && payment.status === "processing";
+    if (awaitingFulfillment && retries < maxFulfillmentRetries) {
+      // Wait for activation with the standard loader. A bounded retry keeps
+      // a stalled order from leaving the buyer on the loader indefinitely.
+      this.fulfillmentRetry = setTimeout(() => {
+        this.fulfillmentRetry = null;
+        this.loadPaymentStatus(retries + 1);
+      }, fulfillmentRetryDelay);
+      return;
+    }
+    if (paymentId && !paymentConfirmed && (!payment || awaitingFulfillment)) {
+      // Keep the return so a retry can verify the original payment.
+      setLoading(false);
+      this.setState({statusError: true});
+      return;
+    }
+    let validatedUser;
+    const isTokenValid = await validateToken(
+      cookies,
+      orgSlug,
+      (data) => {
+        validatedUser = data;
+        setUserData(data);
+      },
+      // Force validation to fetch a fresh RADIUS token for the next portal login.
+      paymentConfirmed ? {...userData, radius_user_token: undefined} : userData,
       logout,
       language,
     );
@@ -69,42 +140,75 @@ export default class PaymentStatus extends React.Component {
       this.setState({isTokenValid});
       return;
     }
-    if (params.status === "success") {
-      await this.prepareStatus();
-      this.setState({isTokenValid});
+    if (payment && payment.status !== "success") {
+      let destination = "failed";
+      if (payment.status === "waiting") {
+        destination = "draft";
+      } else if (payment.reason === "cancelled") {
+        destination = "cancelled";
+      }
+      if (payment.status !== "waiting") {
+        clearPaymentReturnContext(orgSlug);
+      }
+      navigate(`/${orgSlug}/payment/${destination}`);
       return;
     }
+    // Use the validation response in case the updated user props have not arrived yet.
+    const {userData: currentUser, params: currentParams} = this.props;
+    if (paymentConfirmed && currentParams.status === "success") {
+      this.setCaptivePortalFlagsAfterPayment(
+        validatedUser || currentUser,
+        paymentReturnContext,
+        wasInUpgrade,
+      );
+    }
     this.setState({isTokenValid});
-    await this.prepareStatus();
+    if (status !== "success") {
+      await this.prepareStatus(validatedUser || currentUser);
+    }
   }
 
   componentDidUpdate(prevProps) {
-    const {params} = this.props;
+    const {params, userData} = this.props;
     const {isTokenValid} = this.state;
+    if (params.status === prevProps.params.status) {
+      return;
+    }
+    this.cancelFulfillmentRetry();
     // the same instance is reused when navigating between statuses,
     // eg: from gateway selection to draft
-    if (isTokenValid && params.status !== prevProps.params.status) {
-      this.prepareStatus();
+    if (isTokenValid) {
+      if (params.status === "success") {
+        // Keep the success page mounted until confirmation and token refresh finish.
+        // eslint-disable-next-line react/no-did-update-set-state
+        this.setState({isTokenValid: null}, () => this.loadPaymentStatus());
+      } else {
+        this.prepareStatus(userData);
+      }
+    } else if (isTokenValid === null && prevProps.params.status === "success") {
+      this.loadPaymentStatus();
     }
   }
 
   componentWillUnmount() {
     this.isComponentMounted = false;
+    this.cancelFulfillmentRetry();
     this.gatewaySelectionId += 1;
   }
 
+  cancelFulfillmentRetry() {
+    if (this.fulfillmentRetry !== null) {
+      const {setLoading} = this.context;
+      clearTimeout(this.fulfillmentRetry);
+      this.fulfillmentRetry = null;
+      setLoading(false);
+    }
+  }
+
   // Runs the preparation of the current status, after token validation.
-  async prepareStatus() {
-    const {
-      cookies,
-      orgSlug,
-      setUserData,
-      userData,
-      params,
-      settings,
-      captivePortalSyncAuth,
-      navigate,
-    } = this.props;
+  async prepareStatus(userData) {
+    const {cookies, orgSlug, setUserData, params, settings, navigate} =
+      this.props;
     const {status} = params;
     if (status === "cancelled") {
       // Upgrades have a server-side order to cancel and must restore the current plan.
@@ -115,7 +219,7 @@ export default class PaymentStatus extends React.Component {
         // Gateway cancellation keeps the user signed in; the draft and gateway
         // selection pages offer a separate cancel-and-logout action.
         clearStoredValue(`${orgSlug}_proceedToPayment`, cookies);
-        clearPaymentReturnContext();
+        clearPaymentReturnContext(orgSlug);
         setUserData({
           ...userData,
           payment_id: null,
@@ -128,11 +232,8 @@ export default class PaymentStatus extends React.Component {
       }
       return;
     }
-    let paymentReturnContext = null;
-    if (status === "success") {
-      paymentReturnContext = takePaymentReturnContext();
-    } else if (status === "failed") {
-      clearPaymentReturnContext();
+    if (status === "failed") {
+      clearPaymentReturnContext(orgSlug);
     }
     if (status === "gateway") {
       if (
@@ -144,50 +245,48 @@ export default class PaymentStatus extends React.Component {
       await this.loadGateways(userData);
     }
     const {method, is_verified: isVerified} = userData;
-    const paymentRequiresInternet = paymentReturnContext
-      ? paymentReturnContext.paymentRequiresInternet
-      : requiresInternet(userData, settings);
-    // Restore captive portal access after payment completes.
     if (
-      status === "success" &&
-      isVerified === true &&
-      (method === "bank_card" ||
-        this.wasUpgrade ||
-        (paymentReturnContext && paymentReturnContext.inUpgrade))
-    ) {
-      let flags;
-      if (!settings.captive_portal_supports_coa) {
-        flags = {
-          mustLogin: !paymentRequiresInternet,
-          mustLogout: Boolean(paymentRequiresInternet),
-          repeatLogin: Boolean(paymentRequiresInternet),
-        };
-      } else if (paymentRequiresInternet === false) {
-        // CoA cannot authorize a user who did not have a portal session.
-        flags = {mustLogin: true, mustLogout: false, repeatLogin: false};
-      }
-      if (flags) {
-        setUserData({...userData, ...flags});
-        // keep the flags across the page reload of synchronous auth
-        Object.entries(flags).forEach(([key, value]) =>
-          storeValue(
-            captivePortalSyncAuth,
-            `${orgSlug}_${key}`,
-            value,
-            cookies,
-          ),
-        );
-      }
-    } else if (
       status === "draft" &&
       // Payment completion needs internet for both new registrations and upgrades
       (userData.in_upgrade || (method === "bank_card" && isVerified === false))
     ) {
       setUserData({
         ...userData,
-        mustLogin: paymentRequiresInternet ? true : undefined,
+        mustLogin: requiresInternet(userData, settings) ? true : undefined,
       });
     }
+  }
+
+  setCaptivePortalFlagsAfterPayment(
+    userData,
+    paymentReturnContext,
+    wasInUpgrade,
+  ) {
+    const {cookies, orgSlug, setUserData, captivePortalSyncAuth} = this.props;
+    const inUpgrade = wasInUpgrade || paymentReturnContext.inUpgrade;
+    if (
+      userData.is_verified !== true ||
+      (userData.method !== "bank_card" && !inUpgrade)
+    ) {
+      return;
+    }
+    // An upgrade can leave a throttled session open even if checkout was offline.
+    // Reconnect it under the paid plan without waiting for CoA or a disconnect.
+    const mustReconnect = Boolean(
+      paymentReturnContext.paymentRequiresInternet || inUpgrade,
+    );
+    const flags = {
+      mustLogin: !mustReconnect,
+      mustLogout: mustReconnect,
+      repeatLogin: mustReconnect,
+    };
+    setUserData({...userData, ...flags});
+    // Keep the flags across the page reload of synchronous auth.
+    Object.entries(flags).forEach(([key, value]) =>
+      storeValue(captivePortalSyncAuth, `${orgSlug}_${key}`, value, cookies),
+    );
+    // A reload or a return to this URL must not schedule the same reconnect again.
+    clearPaymentReturnContext(orgSlug);
   }
 
   async loadGateways(userData) {
@@ -323,7 +422,7 @@ export default class PaymentStatus extends React.Component {
     });
     // Clear persisted proceedToPayment flag
     clearStoredValue(`${orgSlug}_proceedToPayment`, cookies);
-    clearPaymentReturnContext();
+    clearPaymentReturnContext(orgSlug);
     navigate(`/${orgSlug}/status`);
   };
 
@@ -368,10 +467,22 @@ export default class PaymentStatus extends React.Component {
     const {status} = params;
     const {is_verified: isVerified, in_upgrade: inUpgrade} = userData;
     const redirectToStatus = () => <Navigate to={`/${orgSlug}/status`} />;
-    const {isTokenValid, cancellationError} = this.state;
+    const {isTokenValid, cancellationError, statusError} = this.state;
     const isFailedUpgrade = Boolean(inUpgrade) && status === "failed";
     const isDraftUpgrade = Boolean(inUpgrade) && status === "draft";
 
+    if (status === "success" && statusError) {
+      return (
+        <div className="container content">
+          <div className="inner">
+            <p>{t`ERR_OCCUR`}</p>
+            <button type="button" onClick={() => this.loadPaymentStatus()}>
+              {t`PAY_TRY_AGAIN_BTN`}
+            </button>
+          </div>
+        </div>
+      );
+    }
     if (status === "success" && isTokenValid === null) {
       return <Loader />;
     }

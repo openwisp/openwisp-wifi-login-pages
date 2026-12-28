@@ -4,7 +4,26 @@ import {paymentGatewayUrl} from "../constants";
 import getLanguageHeaders from "./get-language-headers";
 import {sessionStorage} from "./storage";
 
-const paymentReturnContextKey = "ow_payment_return_context";
+const paymentReturnContextKey = (orgSlug) =>
+  `${orgSlug}_payment_return_context`;
+let confirmedReturn = null;
+
+// Keep iframe confirmation in memory only. A reload must recheck the backend.
+export const confirmPaymentReturn = (orgSlug, paymentId) => {
+  confirmedReturn = {orgSlug, paymentId};
+};
+
+export const takeConfirmedPaymentReturn = (orgSlug, paymentId) => {
+  if (
+    !confirmedReturn ||
+    confirmedReturn.orgSlug !== orgSlug ||
+    confirmedReturn.paymentId !== paymentId
+  ) {
+    return false;
+  }
+  confirmedReturn = null;
+  return true;
+};
 
 // Whether the backend reported if the selected payment gateway needs
 // internet access (older backends do not send this metadata).
@@ -71,43 +90,47 @@ export const usesPaymentIframe = (userData, settings) => {
   return Boolean(settings.payment_iframe);
 };
 
-export const storePaymentReturnContext = (userData, settings) => {
+export const storePaymentReturnContext = (userData, settings, orgSlug) => {
   const paymentRequiresInternet = requiresInternet(userData, settings);
   if (typeof paymentRequiresInternet !== "boolean") {
     return;
   }
   sessionStorage.setItem(
-    paymentReturnContextKey,
+    paymentReturnContextKey(orgSlug),
     JSON.stringify({
       inUpgrade: Boolean(userData.in_upgrade),
       paymentRequiresInternet,
+      ...(userData.payment_id && {paymentId: userData.payment_id}),
     }),
   );
 };
 
-export const clearPaymentReturnContext = () => {
-  sessionStorage.removeItem(paymentReturnContextKey);
+export const clearPaymentReturnContext = (orgSlug) => {
+  if (confirmedReturn && confirmedReturn.orgSlug === orgSlug) {
+    confirmedReturn = null;
+  }
+  sessionStorage.removeItem(paymentReturnContextKey(orgSlug));
 };
 
-export const takePaymentReturnContext = () => {
-  try {
-    const context = JSON.parse(
-      sessionStorage.getItem(paymentReturnContextKey) || "null",
-    );
-    if (
-      !context ||
-      typeof context.inUpgrade !== "boolean" ||
-      typeof context.paymentRequiresInternet !== "boolean"
-    ) {
-      clearPaymentReturnContext();
-      return null;
-    }
-    clearPaymentReturnContext();
-    return context;
-  } catch {
-    clearPaymentReturnContext();
+export const readPaymentReturnContext = (orgSlug) => {
+  const stored = sessionStorage.getItem(paymentReturnContextKey(orgSlug));
+  if (!stored) {
     return null;
   }
+  try {
+    const context = JSON.parse(stored);
+    if (
+      context &&
+      typeof context.inUpgrade === "boolean" &&
+      typeof context.paymentRequiresInternet === "boolean"
+    ) {
+      return context;
+    }
+  } catch {
+    // Discard malformed storage just like an incomplete return.
+  }
+  clearPaymentReturnContext(orgSlug);
+  return null;
 };
 
 // Picks the page where a pending payment is continued:

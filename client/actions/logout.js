@@ -6,7 +6,7 @@ import {clearCaptivePortalFlags} from "../utils/synced-storage";
 
 const logout = (cookies, orgSlug, userAutoLogin = false) => {
   clearContinuation();
-  clearPaymentReturnContext();
+  clearPaymentReturnContext(orgSlug);
   if (!userAutoLogin) {
     cookies.remove(`${orgSlug}_auth_token`, {path: "/"});
     cookies.remove(`${orgSlug}_username`, {path: "/"});

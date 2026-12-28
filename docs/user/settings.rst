@@ -146,10 +146,10 @@ synchronously and trigger a full page reload upon authentication:
 - **Default**: ``false``
 
 Set this option to ``true`` when your captive portal supports RADIUS
-Change of Authorization (CoA). After a successful payment, OpenWISP
-updates the session's RadiusGroup, and the captive portal applies the new
-plan's limits automatically. This avoids the logout/login cycle that WiFi
-Login Pages would otherwise require.
+Change of Authorization (CoA). After a confirmed subscription payment,
+WiFi Login Pages still reconnects the purchasing device so that it starts
+a fresh session under the new plan. This also applies when CoA is enabled:
+the portal may not have disconnected an existing session yet.
 
 Status Page Settings
 --------------------

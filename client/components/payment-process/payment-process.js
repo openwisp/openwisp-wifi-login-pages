@@ -9,10 +9,12 @@ import LoadingContext from "../../utils/loading-context";
 import Loader from "../../utils/loader";
 import validateToken from "../../utils/validate-token";
 import getPaymentStatusRedirectUrl from "../../utils/get-payment-status";
+import {sessionStorage} from "../../utils/storage";
 import {
   gatewayRoute,
   getPaymentRoute,
   hasPendingPayment,
+  readPaymentReturnContext,
   storePaymentReturnContext,
   usesPaymentIframe,
 } from "../../utils/payment";
@@ -22,6 +24,7 @@ export default class PaymentProcess extends React.Component {
     super(props);
     this.iframeRef = React.createRef();
     this.isComponentMounted = true;
+    this.checkingPayment = false;
     this.state = {
       isTokenValid: null,
       iframeHeight: 450,
@@ -59,17 +62,20 @@ export default class PaymentProcess extends React.Component {
     ({userData} = this.props);
     userData = validatedUserData || userData;
     const initialPayment = hasPendingPayment(initialUserData);
-    // A completed-payment refresh can clear fields needed to restore portal
-    // access, so retain the pending payment's original context in that case.
+    // Token validation can clear the payment ID or upgrade fields once the
+    // order completes. Keep the original details so the return page can verify
+    // the payment and decide whether the buyer already has a portal session.
     const preserveInitialContext =
       initialPayment &&
       (!hasPendingPayment(userData) ||
+        (initialUserData.payment_id && !userData.payment_id) ||
         (initialUserData.in_upgrade && !userData.in_upgrade) ||
         (typeof initialUserData.payment_requires_internet === "boolean" &&
           userData.payment_requires_internet === undefined));
     const paymentData = preserveInitialContext ? initialUserData : userData;
     if (hasPendingPayment(paymentData)) {
-      storePaymentReturnContext(paymentData, settings);
+      // A hosted checkout leaves the app, so the return page cannot rely on Redux.
+      storePaymentReturnContext(paymentData, settings, orgSlug);
     }
     setUserData({...userData});
     this.setState({isTokenValid});
@@ -84,7 +90,8 @@ export default class PaymentProcess extends React.Component {
   }
 
   handlePostMessage = async (event) => {
-    const {userData, orgSlug, setUserData, navigate} = this.props;
+    const {userData, orgSlug, setUserData, navigate, settings, cookies} =
+      this.props;
     const {setLoading} = this.context;
     const {message, type} = event.data;
     // For security reasons, read https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage#security_concern
@@ -95,17 +102,54 @@ export default class PaymentProcess extends React.Component {
     ) {
       switch (type) {
         case "paymentClose": {
-          // Get payment status from the backend
+          // Duplicate close messages can start concurrent status checks and
+          // schedule the same reconnect more than once before navigation.
+          if (this.checkingPayment) {
+            return;
+          }
+          const context = readPaymentReturnContext(orgSlug);
+          // Late messages from an earlier iframe must not replace this order.
+          if (
+            (context &&
+              context.paymentId &&
+              context.paymentId !== message.paymentId) ||
+            (userData.payment_id && userData.payment_id !== message.paymentId)
+          ) {
+            return;
+          }
+          this.checkingPayment = true;
+          // The iframe signals that checkout closed. Only the backend can confirm payment.
           const redirectUrl = await getPaymentStatusRedirectUrl(
             orgSlug,
             message.paymentId,
             {
               tokenType: "Bearer",
-              tokenValue: userData.auth_token,
+              tokenValue:
+                sessionStorage.getItem(`${orgSlug}_auth_token`) ||
+                userData.auth_token ||
+                cookies.get(`${orgSlug}_auth_token`),
             },
             setUserData,
             userData,
           );
+          if (redirectUrl === `/${orgSlug}/payment/success`) {
+            // This route also handles paid orders that are still being fulfilled.
+            // Keep the payment ID so the status page can check again.
+            storePaymentReturnContext(
+              {
+                ...userData,
+                payment_id: message.paymentId,
+                ...(context && {
+                  in_upgrade: context.inUpgrade,
+                  payment_requires_internet: context.paymentRequiresInternet,
+                }),
+              },
+              settings,
+              orgSlug,
+            );
+          } else {
+            this.checkingPayment = false;
+          }
           navigate(redirectUrl);
           break;
         }

@@ -1006,8 +1006,8 @@ describe("getPaymentStatusRedirectUrl tests", () => {
     expect(setUserData).toHaveBeenCalledTimes(1);
     expect(setUserData).toHaveBeenCalledWith({
       is_verified: true,
-      mustLogin: true,
       payment_url: null,
+      radius_user_token: undefined,
     });
     expect(infoToast).toHaveBeenCalledTimes(1);
     expect(infoToast).toHaveBeenCalledWith("Payment succeeded");
@@ -1101,6 +1101,24 @@ describe("getPaymentStatusRedirectUrl tests", () => {
     expect(errorMethod).toHaveBeenCalledWith("Error occurred!");
     expect(consoleLog).toHaveBeenCalledTimes(1);
     expect(consoleLog).toHaveBeenCalledWith(response);
+  });
+  it("opens the success route without showing a toast while fulfillment is pending", async () => {
+    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
+    const infoToast = jest.spyOn(dependency.toast, "info");
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: {status: "processing", message: "Order processing"},
+    });
+    const result = await getPaymentStatusRedirectUrl(
+      orgSlug,
+      paymentId,
+      tokenInfo,
+      setUserData,
+      userData,
+    );
+    expect(result).toBe(`/${orgSlug}/payment/success`);
+    expect(infoToast).not.toHaveBeenCalled();
+    expect(setUserData).not.toHaveBeenCalled();
   });
 });
 describe("update-registration-method", () => {
