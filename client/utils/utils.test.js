@@ -496,6 +496,28 @@ describe("Validate Token tests", () => {
     expect(setUserData.mock.calls.length).toBe(1);
     expect(setUserData.mock.calls.pop()).toEqual([initialState.userData]);
   });
+
+  it("does not log out or notify the user for a stale forbidden response", async () => {
+    const {orgSlug, cookies, setUserData, userData, logout, language} =
+      getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    axios.mockRejectedValueOnce({
+      response: {status: 403, data: {detail: "Account locked"}},
+    });
+    await validateToken(
+      cookies,
+      orgSlug,
+      setUserData,
+      userData,
+      logout,
+      language,
+      () => false,
+    );
+    expect(logout).not.toHaveBeenCalled();
+    expect(setUserData).not.toHaveBeenCalled();
+    expect(errorToast).not.toHaveBeenCalled();
+  });
 });
 describe("password-toggle tests", () => {
   const Component = React.forwardRef((props, ref) => (
@@ -1117,6 +1139,26 @@ describe("getPaymentStatusRedirectUrl tests", () => {
       userData,
     );
     expect(result).toBe(`/${orgSlug}/payment/success`);
+    expect(infoToast).not.toHaveBeenCalled();
+    expect(setUserData).not.toHaveBeenCalled();
+  });
+
+  it("does not show a message for a stale payment status response", async () => {
+    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
+    const infoToast = jest.spyOn(dependency.toast, "info");
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: {status: "success", message: "Payment succeeded"},
+    });
+    const result = await getPaymentStatusRedirectUrl(
+      orgSlug,
+      paymentId,
+      tokenInfo,
+      setUserData,
+      userData,
+      () => false,
+    );
+    expect(result).toBeNull();
     expect(infoToast).not.toHaveBeenCalled();
     expect(setUserData).not.toHaveBeenCalled();
   });

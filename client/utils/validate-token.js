@@ -15,6 +15,7 @@ const validateToken = async (
   userData,
   logout,
   language,
+  isCurrent = () => true,
 ) => {
   const url = validateApiUrl(orgSlug);
   // get auth token from redux state, otherwise try getting it from cookies
@@ -45,6 +46,10 @@ const validateToken = async (
           session,
         }),
       });
+      // A delayed validation must not log out or update a newer session.
+      if (!isCurrent()) {
+        return false;
+      }
       if (response.data.response_code !== "AUTH_TOKEN_VALIDATION_SUCCESSFUL") {
         handleLogout(logout, cookies, orgSlug, setUserData, userData);
         logError(
@@ -56,6 +61,9 @@ const validateToken = async (
       setUserData(response.data);
       return true;
     } catch (error) {
+      if (!isCurrent()) {
+        return false;
+      }
       if (error.response && error.response.status === 403) {
         toast.error(error.response.data.detail, {
           toastId: mainToastId,

@@ -1157,10 +1157,12 @@ describe("Test <PaymentStatus /> cases", () => {
       disableLifecycleMethods: true,
     });
     await wrapper.instance().componentDidMount();
-    expect(getPaymentStatus).toHaveBeenCalledWith("default", "payment-id", {
-      tokenType: "Bearer",
-      tokenValue: "session-token",
-    });
+    expect(getPaymentStatus).toHaveBeenCalledWith(
+      "default",
+      "payment-id",
+      {tokenType: "Bearer", tokenValue: "session-token"},
+      expect.any(Function),
+    );
     expect(props.logout).not.toHaveBeenCalled();
   });
 
@@ -2769,5 +2771,75 @@ describe("Test <PaymentStatus /> cases", () => {
     finishValidation(true);
     await initialLoad;
     expect(props.navigate).not.toHaveBeenCalledWith("/default/payment/draft");
+  });
+
+  it("checks the new organization without applying the previous organization's response", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-a"},
+      props.settings,
+      "default",
+    );
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-b"},
+      props.settings,
+      "other",
+    );
+    let finishFirstPayment;
+    getPaymentStatus
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirstPayment = resolve;
+          }),
+      )
+      .mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const firstLoad = wrapper.instance().componentDidMount();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({orgSlug: "other"});
+    wrapper.instance().componentDidUpdate(previousProps);
+    await tick();
+    finishFirstPayment({status: "success"});
+    await firstLoad;
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-a");
+    expect(readPaymentReturnContext("other")).toBeNull();
+    expect(props.setUserData).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates token validation when the payment page unmounts", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    let finishValidation;
+    validateToken.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishValidation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const loading = wrapper.instance().componentDidMount();
+    await tick();
+    const isCurrent = validateToken.mock.calls[0][6];
+    expect(isCurrent()).toBe(true);
+    wrapper.instance().componentWillUnmount();
+    expect(isCurrent()).toBe(false);
+    finishValidation(false);
+    await loading;
+    expect(props.logout).not.toHaveBeenCalled();
   });
 });

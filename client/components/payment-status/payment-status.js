@@ -75,10 +75,11 @@ export default class PaymentStatus extends React.Component {
     const {status} = params;
     // Ignore older requests when navigation starts another status load.
     const isCurrentLoad = () => {
-      const {params: currentParams} = this.props;
+      const {params: currentParams, orgSlug: currentOrg} = this.props;
       return (
         this.isComponentMounted &&
         this.statusLoadId === loadId &&
+        currentOrg === orgSlug &&
         currentParams.status === status
       );
     };
@@ -100,10 +101,15 @@ export default class PaymentStatus extends React.Component {
         userData.auth_token ||
         cookies.get(`${orgSlug}_auth_token`);
       if (!paymentConfirmed && tokenValue) {
-        payment = await getPaymentStatus(orgSlug, paymentId, {
-          tokenType: "Bearer",
-          tokenValue,
-        });
+        payment = await getPaymentStatus(
+          orgSlug,
+          paymentId,
+          {
+            tokenType: "Bearer",
+            tokenValue,
+          },
+          isCurrentLoad,
+        );
         paymentConfirmed = Boolean(payment && payment.status === "success");
       }
     }
@@ -144,6 +150,7 @@ export default class PaymentStatus extends React.Component {
       paymentConfirmed ? {...userData, radius_user_token: undefined} : userData,
       logout,
       language,
+      isCurrentLoad,
     );
     if (!this.isComponentMounted) {
       setLoading(false);
@@ -186,16 +193,21 @@ export default class PaymentStatus extends React.Component {
   }
 
   componentDidUpdate(prevProps) {
-    const {params, userData} = this.props;
+    const {params, userData, orgSlug} = this.props;
     const {isTokenValid} = this.state;
-    if (params.status === prevProps.params.status) {
+    const organizationChanged = orgSlug !== prevProps.orgSlug;
+    if (params.status === prevProps.params.status && !organizationChanged) {
       return;
     }
     this.statusLoadId += 1;
     this.cancelFulfillmentRetry();
     // the same instance is reused when navigating between statuses,
     // eg: from gateway selection to draft
-    if (isTokenValid) {
+    if (organizationChanged) {
+      // Revalidate before using payment state from the newly selected organization.
+      // eslint-disable-next-line react/no-did-update-set-state
+      this.setState({isTokenValid: null}, () => this.loadPaymentStatus());
+    } else if (isTokenValid) {
       if (params.status === "success") {
         // Keep the success page mounted until confirmation and token refresh finish.
         // eslint-disable-next-line react/no-did-update-set-state
