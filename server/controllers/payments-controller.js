@@ -3,7 +3,7 @@ import cookie from "cookie-signature";
 import merge from "deepmerge";
 import config from "../config.json";
 import defaultConfig from "../utils/default-config";
-import {logResponseError} from "../utils/logger";
+import Logger, {logResponseError} from "../utils/logger";
 import reverse from "../utils/openwisp-urls";
 import getSlug from "../utils/get-slug";
 
@@ -21,6 +21,7 @@ const payments = (req, res) => {
       if (signedToken && authorization === `Bearer ${signedToken}`) {
         const token = cookie.unsign(signedToken, conf.secret_key);
         if (!token) {
+          Logger.warn("Rejected invalid payment authentication cookie");
           res.status(401).type("application/json").send({
             response_code: "INVALID_AUTH_TOKEN",
           });

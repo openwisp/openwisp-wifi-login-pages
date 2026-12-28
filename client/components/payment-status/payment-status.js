@@ -401,6 +401,7 @@ export default class PaymentStatus extends React.Component {
   // Abandon upgrade: cancel order, clear flags, reconnect under current plan
   backToStatus = async () => {
     this.gatewaySelectionId += 1;
+    const {statusLoadId} = this;
     const {
       orgSlug,
       navigate,
@@ -422,6 +423,9 @@ export default class PaymentStatus extends React.Component {
         language,
       );
     } catch (error) {
+      if (statusLoadId !== this.statusLoadId) {
+        return;
+      }
       // The API replies 404 when there is no pending upgrade order left to
       // cancel, which is a no-op for the user rather than an error. A 404
       // from our own server carries response_code NOT_FOUND and means the
@@ -442,6 +446,10 @@ export default class PaymentStatus extends React.Component {
         }
         return;
       }
+    }
+    // A newer payment route must retain its own state and checkout context.
+    if (statusLoadId !== this.statusLoadId) {
+      return;
     }
     // An unselected or offline gateway cannot have initiated payment login.
     const paymentRequiresInternet =

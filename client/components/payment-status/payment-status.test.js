@@ -2903,4 +2903,38 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(props.setUserData).not.toHaveBeenCalled();
     expect(props.navigate).not.toHaveBeenCalled();
   });
+
+  it("does not let an old cancellation replace a newer payment route", async () => {
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {...responseData, in_upgrade: true},
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "draft"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "new-payment"},
+      props.settings,
+      props.orgSlug,
+    );
+    props.setUserData.mockClear();
+    resolveCancellation({});
+    await cancellation;
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("new-payment");
+  });
 });

@@ -2,9 +2,14 @@
 import axios from "axios";
 import cookie from "cookie-signature";
 import payments from "./payments-controller";
+import Logger from "../utils/logger";
 
 jest.mock("axios");
-jest.mock("../utils/logger", () => ({logResponseError: jest.fn()}));
+jest.mock("../utils/logger", () => ({
+  __esModule: true,
+  default: {warn: jest.fn()},
+  logResponseError: jest.fn(),
+}));
 jest.mock("../config.json", () => [
   {
     slug: "default",
@@ -55,6 +60,9 @@ describe("payments-controller", () => {
     payments(req, res);
     expect(axios).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(401);
+    expect(Logger.warn).toHaveBeenCalledWith(
+      "Rejected invalid payment authentication cookie",
+    );
   });
 
   it("continues forwarding a regular bearer token", () => {
