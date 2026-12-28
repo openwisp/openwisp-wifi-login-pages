@@ -2842,4 +2842,65 @@ describe("Test <PaymentStatus /> cases", () => {
     await loading;
     expect(props.logout).not.toHaveBeenCalled();
   });
+
+  it("keeps gateway choices and responses separate when changing organizations", async () => {
+    const payment = {
+      payment_id: "payment-a",
+      payment_gateway: null,
+      payment_requires_internet: null,
+      payment_url: "https://payments.example/select",
+    };
+    props = createTestProps({
+      userData: {...responseData, ...payment},
+      params: {status: "gateway"},
+    });
+    getGateways.mockResolvedValueOnce({
+      gateways: [{key: "gateway-a", label: "Gateway A"}],
+    });
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    wrapper.instance().selectGateway("gateway-a");
+    let finishSelection;
+    selectGateway.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSelection = resolve;
+        }),
+    );
+    const selecting = wrapper.instance().proceedWithGateway();
+    let finishOldGateways;
+    getGateways
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishOldGateways = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        gateways: [{key: "gateway-b", label: "Gateway B"}],
+      });
+    const oldGateways = wrapper.instance().loadGateways(props.userData);
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({
+      orgSlug: "other",
+      userData: {...props.userData, payment_id: "payment-b"},
+    });
+    wrapper.instance().componentDidUpdate(previousProps);
+    await tick();
+    finishOldGateways({gateways: [{key: "gateway-a", label: "Gateway A"}]});
+    finishSelection({payment_gateway: "gateway-a"});
+    await oldGateways;
+    await selecting;
+    expect(wrapper.state("gateways")).toEqual([
+      {key: "gateway-b", label: "Gateway B"},
+    ]);
+    expect(wrapper.state("selectedGateway")).toBeNull();
+    expect(wrapper.state("submittingGateway")).toBe(false);
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+  });
 });

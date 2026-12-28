@@ -47,6 +47,7 @@ export default class PaymentStatus extends React.Component {
     this.isComponentMounted = true;
     this.fulfillmentRetry = null;
     this.statusLoadId = 0;
+    this.gatewayLoadId = 0;
     this.gatewaySelectionId = 0;
     this.paymentProceedHandler = this.paymentProceedHandler.bind(this);
     this.copyPaymentReturnUrl = this.copyPaymentReturnUrl.bind(this);
@@ -204,9 +205,20 @@ export default class PaymentStatus extends React.Component {
     // the same instance is reused when navigating between statuses,
     // eg: from gateway selection to draft
     if (organizationChanged) {
-      // Revalidate before using payment state from the newly selected organization.
+      // Old gateway requests and selections must not affect the new organization.
+      this.gatewayLoadId += 1;
+      this.gatewaySelectionId += 1;
       // eslint-disable-next-line react/no-did-update-set-state
-      this.setState({isTokenValid: null}, () => this.loadPaymentStatus());
+      this.setState(
+        {
+          isTokenValid: null,
+          gateways: null,
+          selectedGateway: null,
+          submittingGateway: false,
+          gatewayError: false,
+        },
+        () => this.loadPaymentStatus(),
+      );
     } else if (isTokenValid) {
       if (params.status === "success") {
         // Keep the success page mounted until confirmation and token refresh finish.
@@ -322,6 +334,8 @@ export default class PaymentStatus extends React.Component {
   async loadGateways(userData) {
     const {orgSlug, language} = this.props;
     const authToken = userData.auth_token || userData.key;
+    this.gatewayLoadId += 1;
+    const loadId = this.gatewayLoadId;
     this.setState({gateways: null, gatewayError: false});
     try {
       const response = await getGateways(
@@ -330,8 +344,14 @@ export default class PaymentStatus extends React.Component {
         authToken,
         language,
       );
+      if (!this.isComponentMounted || loadId !== this.gatewayLoadId) {
+        return;
+      }
       this.setState({gateways: response.gateways || []});
     } catch (error) {
+      if (!this.isComponentMounted || loadId !== this.gatewayLoadId) {
+        return;
+      }
       logError(error, "Unable to fetch payment gateways");
       this.setState({gatewayError: true});
     }
