@@ -4601,4 +4601,37 @@ describe("<Status /> login continuation", () => {
       }),
     );
   });
+
+  it("reconnects without a portal session without a login toast", async () => {
+    const {status} = await mountStatus();
+    const infoToast = jest.spyOn(toast, "info");
+    await status.handleLogout(false, true);
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
+    expect(infoToast).not.toHaveBeenCalled();
+  });
+
+  it("reconnects after portal logout without prompting the user to log in", async () => {
+    jest.useFakeTimers();
+    const {status} = await mountStatus();
+    const infoToast = jest.spyOn(toast, "info");
+    status.logoutIframeRef.current = {};
+    status.repeatLogin = true;
+    await status.handleLogoutIframe();
+    jest.runOnlyPendingTimers();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
+    expect(infoToast).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
+  it("does not announce portal login when connecting for payment", async () => {
+    const {status} = await mountStatus({
+      mustLogin: true,
+      proceedToPayment: true,
+      payment_requires_internet: true,
+    });
+    const infoToast = jest.spyOn(toast, "info");
+    await status.componentDidMount();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
+    expect(infoToast).not.toHaveBeenCalled();
+  });
 });

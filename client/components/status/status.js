@@ -331,7 +331,9 @@ export default class Status extends React.Component {
           false,
           cookies,
         );
-        this.notifyCpLogin(userData);
+        if (!proceedToPayment) {
+          this.notifyCpLogin(userData);
+        }
         this.loginFormRef.current.submit();
       } else if (!shouldLogin) {
         // If the user is already logged in, we need to handle the
@@ -761,7 +763,6 @@ export default class Status extends React.Component {
         repeatLogin: undefined,
       });
       if (this.loginFormRef && this.loginFormRef.current) {
-        this.notifyCpLogin(userData);
         this.loginFormRef.current.submit();
       } else {
         setLoading(false);
@@ -918,9 +919,7 @@ export default class Status extends React.Component {
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
-      toast.info(t`PLEASE_WAIT`, {autoClose: wait_after});
       setTimeout(async () => {
-        toast.info(t`PLEASE_LOGIN`, {autoClose: 10000});
         const {userData} = this.props;
         setUserData({
           ...userData,
@@ -929,7 +928,6 @@ export default class Status extends React.Component {
         });
         setLoading(false);
         if (this.loginFormRef && this.loginFormRef.current) {
-          this.notifyCpLogin(userData);
           this.loginFormRef.current.submit();
         }
       }, wait_after);
