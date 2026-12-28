@@ -197,6 +197,11 @@ export default class PaymentProcess extends React.Component {
 
     // not registered with bank card flow
     if (isTokenValid && !userData.payment_url) {
+      // The status check clears the payment URL before navigating to the result.
+      // Redirecting here would skip the success page and its captive portal reconnect.
+      if (this.checkingPayment && isAuthenticated !== false) {
+        return <Loader />;
+      }
       return redirectToStatus();
     }
 

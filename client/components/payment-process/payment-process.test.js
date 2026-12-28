@@ -5,7 +5,7 @@ import React from "react";
 import PropTypes from "prop-types";
 import {Cookies} from "react-cookie";
 import {Provider} from "react-redux";
-import {MemoryRouter} from "react-router-dom";
+import {MemoryRouter, Route, Routes, useNavigate} from "react-router-dom";
 import {createStore} from "redux";
 import LoadingContext, {loadingContextValue} from "../../utils/loading-context";
 import getConfig from "../../utils/get-config";
@@ -954,5 +954,81 @@ describe("Test <PaymentProcess /> cases", () => {
     expect(readPaymentReturnContext("default").paymentId).toBe("payment-b");
     expect(props.setUserData).not.toHaveBeenCalled();
     expect(props.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the confirmed upgrade on the payment success route", async () => {
+    const pendingUser = {
+      ...responseData,
+      method: "mobile_phone",
+      is_verified: true,
+      in_upgrade: true,
+      payment_id: "payment-id",
+      payment_requires_internet: true,
+    };
+    const configuration = {
+      slug: "default",
+      userData: pendingUser,
+      settings: {subscriptions: true, payment_iframe: true},
+      isAuthenticated: true,
+    };
+    const store = createStore(
+      (state, action) => {
+        if (action.type === "SET_USER_DATA") {
+          return {
+            organization: {
+              configuration: {
+                ...state.organization.configuration,
+                userData: action.payload,
+              },
+            },
+          };
+        }
+        return state;
+      },
+      {organization: {configuration}},
+    );
+    const cookies = new Cookies();
+    function PaymentProcessRoute() {
+      const navigate = useNavigate();
+      return <ConnectedPaymentProcess cookies={cookies} navigate={navigate} />;
+    }
+    validateToken.mockResolvedValue(true);
+    axios.mockResolvedValue({status: 200, data: {status: "success"}});
+    wrapper = mount(
+      <Provider store={store}>
+        <LoadingContext.Provider value={loadingContextValue}>
+          <MemoryRouter
+            initialEntries={["/default/payment/process"]}
+            future={{v7_startTransition: true, v7_relativeSplatPath: true}}
+          >
+            <Routes>
+              <Route
+                path="/default/payment/process"
+                element={<PaymentProcessRoute />}
+              />
+              <Route path="/default/payment/success" element={<p>Success</p>} />
+              <Route path="/default/status" element={<p>Status</p>} />
+            </Routes>
+          </MemoryRouter>
+        </LoadingContext.Provider>
+      </Provider>,
+    );
+    await tick();
+    await wrapper
+      .find(PaymentProcess)
+      .instance()
+      .handlePostMessage({
+        origin: window.location.origin,
+        data: {type: "paymentClose", message: {paymentId: "payment-id"}},
+      });
+    await tick();
+    wrapper.update();
+    expect(
+      store.getState().organization.configuration.userData.payment_url,
+    ).toBeNull();
+    expect(wrapper.find("Router").prop("location").pathname).toBe(
+      "/default/payment/success",
+    );
+    wrapper.unmount();
   });
 });
