@@ -921,4 +921,38 @@ describe("Test <PaymentProcess /> cases", () => {
       responseData.payment_url,
     );
   });
+
+  it("ignores an iframe status response after a newer checkout starts", async () => {
+    props = createTestProps({
+      userData: {...responseData, payment_id: "payment-a"},
+    });
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    let finishPaymentCheck;
+    axios.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPaymentCheck = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentProcess {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const checking = wrapper.instance().handlePostMessage({
+      data: {type: "paymentClose", message: {paymentId: "payment-a"}},
+      origin: window.location.origin,
+    });
+    wrapper.instance().componentWillUnmount();
+    wrapper.unmount();
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-b"},
+      props.settings,
+      props.orgSlug,
+    );
+    finishPaymentCheck({status: 200, data: {status: "success"}});
+    await checking;
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-b");
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+  });
 });

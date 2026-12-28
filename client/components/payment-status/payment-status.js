@@ -46,6 +46,7 @@ export default class PaymentStatus extends React.Component {
     this.paymentReturnUrlInput = React.createRef();
     this.isComponentMounted = true;
     this.fulfillmentRetry = null;
+    this.statusLoadId = 0;
     this.gatewaySelectionId = 0;
     this.paymentProceedHandler = this.paymentProceedHandler.bind(this);
     this.copyPaymentReturnUrl = this.copyPaymentReturnUrl.bind(this);
@@ -58,6 +59,8 @@ export default class PaymentStatus extends React.Component {
   }
 
   async loadPaymentStatus(retries = 0) {
+    this.statusLoadId += 1;
+    const loadId = this.statusLoadId;
     const {
       cookies,
       orgSlug,
@@ -70,6 +73,15 @@ export default class PaymentStatus extends React.Component {
     } = this.props;
     const {setLoading} = this.context;
     const {status} = params;
+    // Ignore older requests when navigation starts another status load.
+    const isCurrentLoad = () => {
+      const {params: currentParams} = this.props;
+      return (
+        this.isComponentMounted &&
+        this.statusLoadId === loadId &&
+        currentParams.status === status
+      );
+    };
     // The token refresh can clear in_upgrade before we decide whether to reconnect.
     const wasInUpgrade = Boolean(userData.in_upgrade);
     this.setState({statusError: false});
@@ -99,8 +111,7 @@ export default class PaymentStatus extends React.Component {
       setLoading(false);
       return;
     }
-    const {params: latestParams} = this.props;
-    if (status !== latestParams.status) {
+    if (!isCurrentLoad()) {
       return;
     }
     const awaitingFulfillment = payment && payment.status === "processing";
@@ -124,18 +135,24 @@ export default class PaymentStatus extends React.Component {
       cookies,
       orgSlug,
       (data) => {
-        validatedUser = data;
-        setUserData(data);
+        if (isCurrentLoad()) {
+          validatedUser = data;
+          setUserData(data);
+        }
       },
       // Force validation to fetch a fresh RADIUS token for the next portal login.
       paymentConfirmed ? {...userData, radius_user_token: undefined} : userData,
       logout,
       language,
     );
-    setLoading(false);
     if (!this.isComponentMounted) {
+      setLoading(false);
       return;
     }
+    if (!isCurrentLoad()) {
+      return;
+    }
+    setLoading(false);
     if (isTokenValid === false) {
       this.setState({isTokenValid});
       return;
@@ -174,6 +191,7 @@ export default class PaymentStatus extends React.Component {
     if (params.status === prevProps.params.status) {
       return;
     }
+    this.statusLoadId += 1;
     this.cancelFulfillmentRetry();
     // the same instance is reused when navigating between statuses,
     // eg: from gateway selection to draft
@@ -185,7 +203,7 @@ export default class PaymentStatus extends React.Component {
       } else {
         this.prepareStatus(userData);
       }
-    } else if (isTokenValid === null && prevProps.params.status === "success") {
+    } else if (isTokenValid === null) {
       this.loadPaymentStatus();
     }
   }

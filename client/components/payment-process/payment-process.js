@@ -118,6 +118,19 @@ export default class PaymentProcess extends React.Component {
             return;
           }
           this.checkingPayment = true;
+          // A delayed response must not update a newer checkout or an unmounted page.
+          const isCurrentPayment = () => {
+            const currentContext = readPaymentReturnContext(orgSlug);
+            const {userData: currentUser, orgSlug: currentOrg} = this.props;
+            return (
+              this.isComponentMounted &&
+              currentOrg === orgSlug &&
+              (!currentContext?.paymentId ||
+                currentContext.paymentId === message.paymentId) &&
+              (!currentUser.payment_id ||
+                currentUser.payment_id === message.paymentId)
+            );
+          };
           // The iframe signals that checkout closed. Only the backend can confirm payment.
           const redirectUrl = await getPaymentStatusRedirectUrl(
             orgSlug,
@@ -131,7 +144,12 @@ export default class PaymentProcess extends React.Component {
             },
             setUserData,
             userData,
+            isCurrentPayment,
           );
+          if (!isCurrentPayment()) {
+            this.checkingPayment = false;
+            return;
+          }
           if (redirectUrl === `/${orgSlug}/payment/success`) {
             // This route also handles paid orders that are still being fulfilled.
             // Keep the payment ID so the status page can check again.

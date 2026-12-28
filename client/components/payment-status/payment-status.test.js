@@ -2708,4 +2708,66 @@ describe("Test <PaymentStatus /> cases", () => {
     // Keep WLP session intact; only tear down captive portal session
     expect(props.logout).not.toHaveBeenCalled();
   });
+
+  it("confirms payment when the buyer enters success during draft validation", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "draft"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    let finishDraftValidation;
+    validateToken
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDraftValidation = resolve;
+          }),
+      )
+      .mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const initialLoad = wrapper.instance().componentDidMount();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "success"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    await tick();
+    finishDraftValidation(true);
+    await initialLoad;
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+  });
+
+  it("does not navigate to draft when the buyer leaves during validation", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    getPaymentStatus.mockResolvedValue({status: "waiting"});
+    let finishValidation;
+    validateToken
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishValidation = resolve;
+          }),
+      )
+      .mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const initialLoad = wrapper.instance().componentDidMount();
+    await tick();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "failed"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    finishValidation(true);
+    await initialLoad;
+    expect(props.navigate).not.toHaveBeenCalledWith("/default/payment/draft");
+  });
 });

@@ -41,8 +41,12 @@ const getPaymentStatusRedirectUrl = async (
   tokenInfo,
   setUserData,
   userData,
+  isCurrent = () => true,
 ) => {
   const payment = await getPaymentStatus(orgSlug, paymentId, tokenInfo);
+  if (!isCurrent()) {
+    return null;
+  }
   const {status: paymentStatus, reason} = payment || {};
   switch (paymentStatus) {
     case "waiting":
