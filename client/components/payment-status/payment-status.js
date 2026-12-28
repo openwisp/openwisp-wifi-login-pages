@@ -447,15 +447,27 @@ export default class PaymentStatus extends React.Component {
         return;
       }
     }
-    // A newer payment route must retain its own state and checkout context.
-    if (statusLoadId !== this.statusLoadId) {
-      return;
+    const routeChanged = statusLoadId !== this.statusLoadId;
+    let cancelledUser = userData;
+    if (routeChanged) {
+      const {orgSlug: currentOrg, userData: currentUser} = this.props;
+      const returnContext = readPaymentReturnContext(orgSlug);
+      // A new checkout must not be replaced by the old cancellation response.
+      if (
+        currentOrg !== orgSlug ||
+        !userData.payment_id ||
+        currentUser.payment_id !== userData.payment_id ||
+        (returnContext && returnContext.paymentId !== userData.payment_id)
+      ) {
+        return;
+      }
+      cancelledUser = currentUser;
     }
     // An unselected or offline gateway cannot have initiated payment login.
     const paymentRequiresInternet =
-      userData.payment_requires_internet === undefined
+      cancelledUser.payment_requires_internet === undefined
         ? Boolean(settings.payment_requires_internet)
-        : userData.payment_requires_internet;
+        : cancelledUser.payment_requires_internet;
     const noPaymentLogin =
       paymentRequiresInternet === null || paymentRequiresInternet === false;
     if (noPaymentLogin) {
@@ -467,8 +479,8 @@ export default class PaymentStatus extends React.Component {
       ].forEach((key) => clearStoredValue(`${orgSlug}_${key}`, cookies));
     }
     setUserData({
-      ...userData,
-      ...response,
+      ...cancelledUser,
+      ...(!routeChanged && response),
       in_upgrade: false,
       proceedToPayment: false,
       payment_url: null,
@@ -480,8 +492,15 @@ export default class PaymentStatus extends React.Component {
     });
     // Clear persisted proceedToPayment flag
     clearStoredValue(`${orgSlug}_proceedToPayment`, cookies);
-    clearPaymentReturnContext(orgSlug);
-    navigate(`/${orgSlug}/status`);
+    if (
+      !routeChanged ||
+      readPaymentReturnContext(orgSlug)?.paymentId === userData.payment_id
+    ) {
+      clearPaymentReturnContext(orgSlug);
+    }
+    if (!routeChanged) {
+      navigate(`/${orgSlug}/status`);
+    }
   };
 
   logout = () => {

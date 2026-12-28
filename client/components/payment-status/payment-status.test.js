@@ -2908,7 +2908,86 @@ describe("Test <PaymentStatus /> cases", () => {
     let resolveCancellation;
     props = createTestProps({
       params: {status: "cancelled"},
-      userData: {...responseData, in_upgrade: true},
+      userData: {...responseData, in_upgrade: true, payment_id: "old-payment"},
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({
+      params: {status: "draft"},
+      userData: {...props.userData, payment_id: "new-payment"},
+    });
+    wrapper.instance().componentDidUpdate(previousProps);
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "new-payment"},
+      props.settings,
+      props.orgSlug,
+    );
+    props.setUserData.mockClear();
+    resolveCancellation({});
+    await cancellation;
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("new-payment");
+  });
+
+  it("clears a cancelled upgrade when the draft still has the same payment", async () => {
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {
+        ...responseData,
+        in_upgrade: true,
+        payment_id: "payment-id",
+        payment_url: "https://payment.example.com/pay/1",
+      },
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    const currentUser = {...props.userData, first_name: "Updated"};
+    wrapper.setProps({params: {status: "draft"}, userData: currentUser});
+    wrapper.instance().componentDidUpdate(previousProps);
+    storePaymentReturnContext(currentUser, props.settings, props.orgSlug);
+    props.setUserData.mockClear();
+    resolveCancellation({first_name: "Stale"});
+    await cancellation;
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        first_name: "Updated",
+        in_upgrade: false,
+        payment_url: null,
+      }),
+    );
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default")).toBeNull();
+  });
+
+  it("preserves a newer checkout context when cancellation finishes", async () => {
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {...responseData, in_upgrade: true, payment_id: "old-payment"},
     });
     cancelUpgradePlan.mockImplementationOnce(
       () =>
