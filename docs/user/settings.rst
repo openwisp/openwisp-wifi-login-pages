@@ -154,9 +154,9 @@ the portal may not have disconnected an existing session yet.
 For automatic reconnection, configure the captive portal to pass the
 purchasing device's MAC address using ``macaddr_param_name`` in the login
 form settings. WiFi Login Pages uses that address to find the device's
-session after payment. If it cannot verify which session to close, it asks
-the user to reconnect to WiFi and sign in from the captive portal rather
-than logging out another device.
+session after payment. If it cannot verify which session to close, it tries
+to sign in directly from the purchasing device rather than logging out
+another device.
 
 Status Page Settings
 --------------------

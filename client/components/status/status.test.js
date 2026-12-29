@@ -4701,7 +4701,7 @@ describe("<Status /> login continuation", () => {
     expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
   });
 
-  it("does not submit a portal form when the purchasing device is unknown", async () => {
+  it("logs in directly without a warning when the purchasing device is unknown", async () => {
     const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
     const warning = jest.spyOn(toast, "warning");
     status.logoutFormRef.current = {submit: jest.fn()};
@@ -4709,12 +4709,12 @@ describe("<Status /> login continuation", () => {
     await status.componentDidMount();
 
     expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
-    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
     expect(axios).not.toHaveBeenCalled();
-    expect(warning).toHaveBeenCalledWith(t`PAY_RECONNECT_MANUALLY`);
+    expect(warning).not.toHaveBeenCalled();
   });
 
-  it("does not submit a portal form when the device session lookup fails", async () => {
+  it("logs in directly when the device session lookup is unavailable", async () => {
     const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
     sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
     axios.mockRejectedValueOnce(new Error("Network unavailable"));
@@ -4722,6 +4722,22 @@ describe("<Status /> login continuation", () => {
 
     await status.componentDidMount();
 
+    expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not log in to the portal when the session lookup rejects authentication", async () => {
+    const {props, status} = await mountStatus({
+      mustLogout: true,
+      repeatLogin: true,
+    });
+    sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
+    axios.mockRejectedValueOnce({response: {status: 401}});
+    status.logoutFormRef.current = {submit: jest.fn()};
+
+    await status.componentDidMount();
+
+    expect(props.logout).toHaveBeenCalledWith(props.cookies, props.orgSlug);
     expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
     expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
   });
@@ -4743,7 +4759,7 @@ describe("<Status /> login continuation", () => {
     await status.componentDidMount();
 
     expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
-    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
   });
 
   it("does not infer the device is disconnected when more sessions are available", async () => {
@@ -4760,7 +4776,7 @@ describe("<Status /> login continuation", () => {
 
     expect(axios).toHaveBeenCalledTimes(1);
     expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
-    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes the captive portal token after accounting confirms the logout", async () => {

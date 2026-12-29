@@ -514,6 +514,9 @@ export default class Status extends React.Component {
         toast.error(t`ERR_OCCUR`, {
           onOpen: () => toast.dismiss(mainToastId),
         });
+        if (!updateState) {
+          return error.response;
+        }
       }
       logError(error, t`ERR_OCCUR`);
     }
@@ -720,9 +723,7 @@ export default class Status extends React.Component {
     }
     setLoading(true);
     let sessionsToLogout = [];
-    let reconnectNeedsPortal = false;
     if (repeatLogin) {
-      sessionsToLogout = [];
       if (!internetMode) {
         const session = await this.findPaymentSession(orgSlug);
         const {orgSlug: currentOrg, userData: currentUser} = this.props;
@@ -733,9 +734,10 @@ export default class Status extends React.Component {
         ) {
           return;
         }
-        reconnectNeedsPortal =
-          session === undefined ||
-          Boolean(session && !this.logoutFormRef.current);
+        if (session === false) {
+          setLoading(false);
+          return;
+        }
         if (session) {
           sessionsToLogout = [session];
         }
@@ -748,7 +750,7 @@ export default class Status extends React.Component {
 
     // In internet mode there is no captive portal session to tear down, so
     // skip the logout form and settle the page directly below.
-    if (sessionsToLogout.length > 0 && !internetMode && !reconnectNeedsPortal) {
+    if (sessionsToLogout.length > 0 && !internetMode) {
       if (this.logoutFormRef && this.logoutFormRef.current) {
         if (!repeatLogin) {
           this.setStateSafe({loggedOut: true});
@@ -788,7 +790,8 @@ export default class Status extends React.Component {
     }
 
     if (repeatLogin) {
-      // no portal session to log out, so just log in again
+      // If WLP cannot safely log out a session, try login on this browser
+      // without selecting another device's session.
       const {userData} = this.props;
       this.repeatLogin = false;
       // Prevent logout flags from restarting the flow after synchronous login.
@@ -801,10 +804,7 @@ export default class Status extends React.Component {
         mustLogout: undefined,
         repeatLogin: undefined,
       });
-      if (reconnectNeedsPortal) {
-        setLoading(false);
-        toast.warning(t`PAY_RECONNECT_MANUALLY`);
-      } else if (this.loginFormRef && this.loginFormRef.current) {
+      if (this.loginFormRef && this.loginFormRef.current) {
         this.loginFormRef.current.submit();
       } else {
         setLoading(false);
@@ -822,12 +822,22 @@ export default class Status extends React.Component {
     toast[toastLevel](toastMessage);
   };
 
+  /**
+   * Find the purchasing device's open RADIUS session using the MAC saved at
+   * checkout, so reconnecting after payment does not log out another device.
+   * Return the session only for a single verified match. Null means no match,
+   * undefined means the lookup was inconclusive, and false means auth was rejected.
+   */
   async findPaymentSession(orgSlug) {
     const mac = sessionStorage.getItem(paymentReconnectMacKey(orgSlug));
     if (!mac) {
       return undefined;
     }
     const response = await this.getUserRadiusSessions({is_open: true}, false);
+    // The lookup already handled the auth failure. Do not start a portal login.
+    if (response?.status === 401 || response?.status === 403) {
+      return false;
+    }
     // RADIUS filters MACs by exact spelling on this endpoint; compare locally.
     // If the first page is incomplete, do not assume there are no other matches.
     if (
