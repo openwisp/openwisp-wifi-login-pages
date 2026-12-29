@@ -239,6 +239,20 @@
         "msgid": "PAY_FAIL",
         "msgstr": ["Payment Failed"]
       },
+      "PAY_CONFIRM_PENDING": {
+        "msgid": "PAY_CONFIRM_PENDING",
+        "msgstr": ["We couldn’t confirm your payment"]
+      },
+      "PAY_CONFIRM_RETRY": {
+        "msgid": "PAY_CONFIRM_RETRY",
+        "msgstr": [
+          "Please wait a moment and check again. If you’ve already been charged, contact support before making another payment."
+        ]
+      },
+      "PAY_CHECK_STATUS_BTN": {
+        "msgid": "PAY_CHECK_STATUS_BTN",
+        "msgstr": ["Check payment status"]
+      },
       "PAY_SUB_H": {
         "msgid": "PAY_SUB_H",
         "msgstr": ["Something went wrong with the payment."]

@@ -29,6 +29,7 @@ import routes from "../../constants/routes";
 import PaymentGateway from "../payment-gateway";
 
 const fulfillmentRetryDelay = 2000;
+const maxFulfillmentRetryDelay = 10000;
 const maxFulfillmentRetries = 10;
 
 export default class PaymentStatus extends React.Component {
@@ -89,9 +90,16 @@ export default class PaymentStatus extends React.Component {
     this.setState({statusError: false});
     setLoading(true);
     // The gateway return URL alone does not prove that the new plan is active.
-    const paymentReturnContext =
-      status === "success" ? readPaymentReturnContext(orgSlug) : null;
+    const isPaymentReturn = status === "success" || status === "processing";
+    const paymentReturnContext = isPaymentReturn
+      ? readPaymentReturnContext(orgSlug)
+      : null;
     const paymentId = paymentReturnContext && paymentReturnContext.paymentId;
+    if (status === "processing" && !paymentId) {
+      setLoading(false);
+      navigate(`/${orgSlug}/status`, {replace: true});
+      return;
+    }
     let paymentConfirmed = false;
     let payment;
     if (paymentId) {
@@ -122,13 +130,21 @@ export default class PaymentStatus extends React.Component {
       return;
     }
     const awaitingFulfillment = payment && payment.status === "processing";
+    if (awaitingFulfillment && status === "success") {
+      // Existing gateway return URLs remain valid; only the pending state moves.
+      navigate(`/${orgSlug}/payment/processing`, {replace: true});
+      return;
+    }
     if (awaitingFulfillment && retries < maxFulfillmentRetries) {
-      // Wait for activation with the standard loader. A bounded retry keeps
-      // a stalled order from leaving the buyer on the loader indefinitely.
+      // Back off to reduce requests while allowing delayed orders to complete.
+      const delay = Math.min(
+        fulfillmentRetryDelay * (retries + 1),
+        maxFulfillmentRetryDelay,
+      );
       this.fulfillmentRetry = setTimeout(() => {
         this.fulfillmentRetry = null;
         this.loadPaymentStatus(retries + 1);
-      }, fulfillmentRetryDelay);
+      }, delay);
       return;
     }
     if (paymentId && !paymentConfirmed && (!payment || awaitingFulfillment)) {
@@ -179,13 +195,20 @@ export default class PaymentStatus extends React.Component {
       return;
     }
     // Use the validation response in case the updated user props have not arrived yet.
-    const {userData: currentUser, params: currentParams} = this.props;
-    if (paymentConfirmed && currentParams.status === "success") {
+    const {userData: currentUser} = this.props;
+    if (paymentConfirmed && isPaymentReturn) {
       this.setCaptivePortalFlagsAfterPayment(
         validatedUser || currentUser,
         paymentReturnContext,
         wasInUpgrade,
       );
+    }
+    if (status === "processing" && paymentConfirmed) {
+      if ((validatedUser || currentUser).is_verified === true) {
+        toast.success(t`PAY_SUCCESS`);
+      }
+      navigate(`/${orgSlug}/status`, {replace: true});
+      return;
     }
     this.setState({isTokenValid});
     if (status !== "success") {
@@ -220,7 +243,7 @@ export default class PaymentStatus extends React.Component {
         () => this.loadPaymentStatus(),
       );
     } else if (isTokenValid) {
-      if (params.status === "success") {
+      if (params.status === "success" || params.status === "processing") {
         // Keep the success page mounted until confirmation and token refresh finish.
         // eslint-disable-next-line react/no-did-update-set-state
         this.setState({isTokenValid: null}, () => this.loadPaymentStatus());
@@ -496,7 +519,7 @@ export default class PaymentStatus extends React.Component {
     const {params: currentParams} = this.props;
     if (
       !routeChanged ||
-      (currentParams.status !== "success" &&
+      (!["success", "processing"].includes(currentParams.status) &&
         readPaymentReturnContext(orgSlug)?.paymentId === userData.payment_id)
     ) {
       clearPaymentReturnContext(orgSlug);
@@ -551,19 +574,33 @@ export default class PaymentStatus extends React.Component {
     const isFailedUpgrade = Boolean(inUpgrade) && status === "failed";
     const isDraftUpgrade = Boolean(inUpgrade) && status === "draft";
 
-    if (status === "success" && statusError) {
+    if (["success", "processing"].includes(status) && statusError) {
       return (
         <div className="container content">
           <div className="inner">
-            <p>{t`ERR_OCCUR`}</p>
-            <button type="button" onClick={() => this.loadPaymentStatus()}>
-              {t`PAY_TRY_AGAIN_BTN`}
-            </button>
+            <div className="main-column">
+              <div className="inner">
+                <h2 className="row payment-status-row-1">{t`PAY_CONFIRM_PENDING`}</h2>
+                <div className="row payment-status-row-2">
+                  {t`PAY_CONFIRM_RETRY`}
+                </div>
+                <div className="row payment-status-row-3">
+                  <button
+                    type="button"
+                    className="button full"
+                    onClick={() => this.loadPaymentStatus()}
+                  >
+                    {t`PAY_CHECK_STATUS_BTN`}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <Contact />
           </div>
         </div>
       );
     }
-    if (status === "success" && isTokenValid === null) {
+    if (["success", "processing"].includes(status) && isTokenValid === null) {
       return <Loader />;
     }
 

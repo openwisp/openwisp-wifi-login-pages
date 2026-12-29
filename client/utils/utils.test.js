@@ -1124,7 +1124,7 @@ describe("getPaymentStatusRedirectUrl tests", () => {
     expect(consoleLog).toHaveBeenCalledTimes(1);
     expect(consoleLog).toHaveBeenCalledWith(response);
   });
-  it("opens the success route without showing a toast while fulfillment is pending", async () => {
+  it("opens the processing route without showing a toast while fulfillment is pending", async () => {
     const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
     const infoToast = jest.spyOn(dependency.toast, "info");
     axios.mockResolvedValueOnce({
@@ -1138,7 +1138,7 @@ describe("getPaymentStatusRedirectUrl tests", () => {
       setUserData,
       userData,
     );
-    expect(result).toBe(`/${orgSlug}/payment/success`);
+    expect(result).toBe(`/${orgSlug}/payment/processing`);
     expect(infoToast).not.toHaveBeenCalled();
     expect(setUserData).not.toHaveBeenCalled();
   });

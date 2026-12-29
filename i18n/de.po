@@ -779,3 +779,12 @@ msgstr "Verfolgen Sie, wie viel Zeit und Daten Sie genutzt haben"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Nutzungslimits werden zurückgesetzt in"
+
+msgid "PAY_CONFIRM_PENDING"
+msgstr "Ihre Zahlung konnte nicht bestätigt werden"
+
+msgid "PAY_CONFIRM_RETRY"
+msgstr "Bitte warten Sie einen Moment und prüfen Sie erneut. Wenn Ihnen der Betrag bereits berechnet wurde, kontaktieren Sie den Support, bevor Sie erneut bezahlen."
+
+msgid "PAY_CHECK_STATUS_BTN"
+msgstr "Zahlungsstatus prüfen"

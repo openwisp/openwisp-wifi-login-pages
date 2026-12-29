@@ -19,7 +19,14 @@ const routes = {
   paymentStatus: {
     path: "payment/:status",
     continuation: true,
-    statuses: ["draft", "success", "failed", "cancelled", "gateway"],
+    statuses: [
+      "draft",
+      "success",
+      "failed",
+      "cancelled",
+      "gateway",
+      "processing",
+    ],
   },
   signup: {path: "complete-signup"},
 };

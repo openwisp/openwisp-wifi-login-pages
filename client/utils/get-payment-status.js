@@ -66,7 +66,7 @@ const getPaymentStatusRedirectUrl = async (
     case "waiting":
       return `/${orgSlug}/payment/draft`;
     case "processing":
-      return `/${orgSlug}/payment/success`;
+      return `/${orgSlug}/payment/processing`;
     case "success":
       // The return page can skip its status request only after fulfillment.
       confirmPaymentReturn(orgSlug, paymentId);

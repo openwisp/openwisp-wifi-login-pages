@@ -150,9 +150,11 @@ export default class PaymentProcess extends React.Component {
             this.checkingPayment = false;
             return;
           }
-          if (redirectUrl === `/${orgSlug}/payment/success`) {
-            // This route also handles paid orders that are still being fulfilled.
-            // Keep the payment ID so the status page can check again.
+          if (
+            redirectUrl === `/${orgSlug}/payment/success` ||
+            redirectUrl === `/${orgSlug}/payment/processing`
+          ) {
+            // Keep the payment ID and checkout context for the return page.
             storePaymentReturnContext(
               {
                 ...userData,

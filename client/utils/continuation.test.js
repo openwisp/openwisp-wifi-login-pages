@@ -36,6 +36,7 @@ describe("continuation destinations", () => {
     "/default/payment/success",
     "/default/payment/failed",
     "/default/payment/process/",
+    "/default/payment/processing",
   ])("accepts %s as a destination", (url) => {
     expect(resolveDestination(url, orgSlug)).toEqual({url});
   });

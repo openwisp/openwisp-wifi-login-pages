@@ -30,6 +30,7 @@ import {
 import {clearCaptivePortalFlags} from "../../utils/synced-storage";
 import PaymentGateway from "../payment-gateway";
 import Status from "../status/status";
+import Contact from "../contact-box";
 
 jest.mock("axios");
 jest.mock("../../utils/get-config");
@@ -1025,11 +1026,34 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
   });
 
-  it("checks a paid hosted return again without asking the buyer to retry", async () => {
-    jest.useFakeTimers();
+  it("moves a hosted return to processing when fulfillment is pending", async () => {
     props = createTestProps({
       userData: {...responseData, is_verified: true, auth_token: "token"},
       params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "processing"});
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/processing", {
+      replace: true,
+    });
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+    expect(props.setUserData).not.toHaveBeenCalled();
+  });
+
+  it("checks a processing payment again without asking the buyer to retry", async () => {
+    jest.useFakeTimers();
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "processing"},
     });
     storePaymentReturnContext(
       {...props.userData, payment_id: "payment-id"},
@@ -1060,13 +1084,33 @@ describe("Test <PaymentStatus /> cases", () => {
       expect.objectContaining({mustLogout: true, repeatLogin: true}),
     );
     expect(readPaymentReturnContext("default")).toBeNull();
+    expect(props.navigate).toHaveBeenCalledWith("/default/status", {
+      replace: true,
+    });
+  });
+
+  it("does not treat a processing URL without a payment as a success", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "processing"},
+    });
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.navigate).toHaveBeenCalledWith("/default/status", {
+      replace: true,
+    });
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(getPaymentStatus).not.toHaveBeenCalled();
   });
 
   it("offers a generic retry after waiting for fulfillment and stops checking", async () => {
     jest.useFakeTimers();
     props = createTestProps({
       userData: {...responseData, is_verified: true, auth_token: "token"},
-      params: {status: "success"},
+      params: {status: "processing"},
     });
     storePaymentReturnContext(
       {...props.userData, payment_id: "payment-id"},
@@ -1079,10 +1123,30 @@ describe("Test <PaymentStatus /> cases", () => {
       disableLifecycleMethods: true,
     });
     await wrapper.instance().componentDidMount();
-    await jest.advanceTimersByTimeAsync(20000);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(3999);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(3);
+    await jest.advanceTimersByTimeAsync(73999);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(10);
+    expect(wrapper.find(Loader)).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
     expect(getPaymentStatus).toHaveBeenCalledTimes(11);
-    expect(wrapper.find("p").text()).toBe("Error occurred!");
-    expect(wrapper.find("button")).toHaveLength(1);
+    expect(wrapper.find(".main-column h2.payment-status-row-1").text()).toBe(
+      "We couldn’t confirm your payment",
+    );
+    expect(wrapper.find(".payment-status-row-2").text()).toBe(
+      "Please wait a moment and check again. If you’ve already been charged, contact support before making another payment.",
+    );
+    expect(
+      wrapper.find(".payment-status-row-3 button.button.full"),
+    ).toHaveLength(1);
+    expect(wrapper.find(".payment-status-row-3 button").text()).toBe(
+      "Check payment status",
+    );
+    expect(wrapper.find(Contact)).toHaveLength(1);
     expect(props.navigate).not.toHaveBeenCalled();
     expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
     getPaymentStatus.mockResolvedValue({status: "success"});
@@ -1100,7 +1164,7 @@ describe("Test <PaymentStatus /> cases", () => {
     jest.useFakeTimers();
     props = createTestProps({
       userData: {...responseData, is_verified: true, auth_token: "token"},
-      params: {status: "success"},
+      params: {status: "processing"},
     });
     storePaymentReturnContext(
       {...props.userData, payment_id: "payment-id"},
@@ -3053,9 +3117,15 @@ describe("Test <PaymentStatus /> cases", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/processing", {
+      replace: true,
+    });
+    const successProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "processing"}});
+    wrapper.instance().componentDidUpdate(successProps);
     resolveCancellation({});
     await cancellation;
-    await jest.advanceTimersByTimeAsync(2000);
+    await jest.advanceTimersByTimeAsync(0);
     expect(getPaymentStatus).toHaveBeenCalledTimes(2);
     expect(props.navigate).toHaveBeenCalledWith("/default/payment/cancelled");
   });

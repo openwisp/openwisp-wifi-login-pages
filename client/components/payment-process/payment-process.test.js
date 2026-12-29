@@ -354,12 +354,12 @@ describe("Test <PaymentProcess /> cases", () => {
       data: {type: "paymentClose", message: {paymentId: "payment-id"}},
       origin: window.location.origin,
     });
-    expect(props.navigate).toHaveBeenCalledWith("/default/payment/success");
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/processing");
     expect(props.setUserData).not.toHaveBeenCalled();
     expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
 
     wrapper = shallow(
-      <PaymentStatus {...props} params={{status: "success"}} />,
+      <PaymentStatus {...props} params={{status: "processing"}} />,
       {
         context: loadingContextValue,
         disableLifecycleMethods: true,

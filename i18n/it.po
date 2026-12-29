@@ -782,3 +782,12 @@ msgstr "Controlla quanto tempo e dati hai usato"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "I limiti di utilizzo si azzerano tra"
+
+msgid "PAY_CONFIRM_PENDING"
+msgstr "Non siamo riusciti a confermare il pagamento"
+
+msgid "PAY_CONFIRM_RETRY"
+msgstr "Attendi un momento e controlla di nuovo. Se ti è già stato addebitato l'importo, contatta l'assistenza prima di effettuare un altro pagamento."
+
+msgid "PAY_CHECK_STATUS_BTN"
+msgstr "Controlla lo stato del pagamento"
