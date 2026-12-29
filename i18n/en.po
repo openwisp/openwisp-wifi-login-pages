@@ -514,6 +514,9 @@ msgstr "Please wait a moment and check again. If you’ve already been charged, 
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Check payment status"
 
+msgid "PAY_RECONNECT_MANUALLY"
+msgstr "Reconnect to WiFi and sign in from the captive portal to use your new plan."
+
 #: client/components/password-reset/password-reset.js:32
 msgid "PWD_RESET_TITL"
 msgstr "Reset Password"

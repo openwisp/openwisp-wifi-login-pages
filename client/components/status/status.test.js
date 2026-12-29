@@ -901,6 +901,7 @@ describe("<Status /> interactions", () => {
       safeLocalStorage.removeItem(key);
     });
     cookies.remove("default_macaddr");
+    sessionStorage.removeItem("default_paymentReconnectMac");
     cookies.remove("default_proceedToPayment", {path: "/"});
     safeLocalStorage.removeItem("default_proceedToPayment");
     axios.mockReset();
@@ -2520,10 +2521,12 @@ describe("<Status /> interactions", () => {
 
   it("should submit synchronous logout once after payment success requests it", async () => {
     validateToken.mockReturnValue(true);
+    const purchasingMac = "aa:bb:cc:dd:ee:ff";
+    sessionStorage.setItem("default_paymentReconnectMac", purchasingMac);
     axios.mockResolvedValueOnce({
       status: 200,
       statusText: "OK",
-      data: [{session_id: 1}],
+      data: [{session_id: 1, calling_station_id: purchasingMac}],
       headers: {},
     });
     jest.useFakeTimers({legacyFakeTimers: true});
@@ -2693,7 +2696,8 @@ describe("<Status /> interactions", () => {
 
   it("should repeat login if mustLogout and repeatLogin are true", async () => {
     validateToken.mockReturnValue(true);
-    jest.spyOn(Status.prototype, "getUserActiveRadiusSessions");
+    const purchasingMac = "aa:bb:cc:dd:ee:ff";
+    sessionStorage.setItem("default_paymentReconnectMac", purchasingMac);
     axios
       // Active session
       .mockImplementationOnce(() =>
@@ -2703,6 +2707,7 @@ describe("<Status /> interactions", () => {
           data: [
             {
               session_id: 1,
+              calling_station_id: purchasingMac,
               start_time: "2020-09-08T00:22:28-04:00",
               stop_time: "2020-09-08T00:22:29-04:00",
               input_octets: 100000,
@@ -2769,9 +2774,7 @@ describe("<Status /> interactions", () => {
     expect(loginForm.submit).toHaveBeenCalledTimes(1);
     expect(status.props.logout).not.toHaveBeenCalled();
     expect(setLoading.mock.calls).toEqual([[true], [true], [false]]);
-    expect(Status.prototype.getUserActiveRadiusSessions.mock.calls.length).toBe(
-      1,
-    );
+    expect(axios).toHaveBeenCalledTimes(1);
     expect(componentDidMount.mock.calls.length).toBe(0);
     expect(setUserData.mock.calls.length).toBe(1);
     expect(setUserData).toHaveBeenCalledWith({
@@ -3057,6 +3060,11 @@ describe("<Status /> interactions", () => {
 
     // Test user logged in from WiFi
     prop.internetMode = false;
+    sessionStorage.setItem(
+      "default_paymentReconnectMac",
+      session.calling_station_id,
+    );
+    axios.mockResolvedValueOnce({status: 200, data: [session], headers: {}});
     wrapper = shallow(<Status {...prop} />, {
       context: {setLoading: jest.fn()},
       disableLifecycleMethods: true,
@@ -4475,7 +4483,7 @@ describe("<Status /> login continuation", () => {
     });
     const status = wrapper.instance();
     status.loginFormRef.current = {submit: jest.fn()};
-    return {props, status};
+    return {props, status, wrapper};
   };
   const startContinuation = (username = "tester") => {
     beginContinuation(`?next=${destination}`, "default");
@@ -4588,6 +4596,7 @@ describe("<Status /> login continuation", () => {
     props.cookies.set("default_repeatLogin", "true", {path: "/"});
     localStorage.setItem("default_mustLogout", "true");
     localStorage.setItem("default_repeatLogin", "true");
+    sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
     await status.handleLogout(false, true);
     expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
     expect(props.cookies.get("default_mustLogout")).toBeUndefined();
@@ -4604,6 +4613,7 @@ describe("<Status /> login continuation", () => {
 
   it("reconnects without a portal session without a login toast", async () => {
     const {status} = await mountStatus();
+    sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
     const infoToast = jest.spyOn(toast, "info");
     await status.handleLogout(false, true);
     expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
@@ -4633,5 +4643,102 @@ describe("<Status /> login continuation", () => {
     await status.componentDidMount();
     expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
     expect(infoToast).not.toHaveBeenCalled();
+  });
+
+  it("submits the purchasing device's session ID after the payment return", async () => {
+    const {props, status, wrapper} = await mountStatus({
+      mustLogout: true,
+      repeatLogin: true,
+    });
+    const purchasingMac = "aa:bb:cc:dd:ee:ff";
+    sessionStorage.setItem("default_paymentReconnectMac", purchasingMac);
+    props.cookies.set("default_macaddr", purchasingMac, {path: "/"});
+    const purchasingSession = {
+      session_id: "phone",
+      calling_station_id: "AA-BB-CC-DD-EE-FF",
+    };
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: [
+        {session_id: "laptop", calling_station_id: "00:11:22:33:44:55"},
+        purchasingSession,
+      ],
+      headers: {},
+    });
+    const submit = jest.fn();
+    status.logoutFormRef.current = {
+      submit: () =>
+        submit(wrapper.find("#cp-logout-form input").first().prop("value")),
+    };
+
+    await status.componentDidMount();
+
+    expect(axios.mock.calls[0][0].params).toEqual({
+      is_open: true,
+      calling_station_id: purchasingMac,
+    });
+    expect(submit).toHaveBeenCalledWith(purchasingSession.session_id);
+    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+  });
+
+  it("logs in directly when only another device is still connected", async () => {
+    const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
+    sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: [{session_id: "laptop", calling_station_id: "00:11:22:33:44:55"}],
+      headers: {},
+    });
+    status.logoutFormRef.current = {submit: jest.fn()};
+
+    await status.componentDidMount();
+
+    expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not submit a portal form when the purchasing device is unknown", async () => {
+    const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
+    const warning = jest.spyOn(toast, "warning");
+    status.logoutFormRef.current = {submit: jest.fn()};
+
+    await status.componentDidMount();
+
+    expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+    expect(axios).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(t`PAY_RECONNECT_MANUALLY`);
+  });
+
+  it("does not submit a portal form when the device session lookup fails", async () => {
+    const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
+    sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
+    axios.mockRejectedValueOnce(new Error("Network unavailable"));
+    status.logoutFormRef.current = {submit: jest.fn()};
+
+    await status.componentDidMount();
+
+    expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+  });
+
+  it("does not guess which session to close if the device has two active sessions", async () => {
+    const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
+    const purchasingMac = "aa:bb:cc:dd:ee:ff";
+    sessionStorage.setItem("default_paymentReconnectMac", purchasingMac);
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: [
+        {session_id: "old-session", calling_station_id: purchasingMac},
+        {session_id: "another-session", calling_station_id: purchasingMac},
+      ],
+      headers: {},
+    });
+    status.logoutFormRef.current = {submit: jest.fn()};
+
+    await status.componentDidMount();
+
+    expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
   });
 });

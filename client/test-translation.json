@@ -253,6 +253,12 @@
         "msgid": "PAY_CHECK_STATUS_BTN",
         "msgstr": ["Check payment status"]
       },
+      "PAY_RECONNECT_MANUALLY": {
+        "msgid": "PAY_RECONNECT_MANUALLY",
+        "msgstr": [
+          "Reconnect to WiFi and sign in from the captive portal to use your new plan."
+        ]
+      },
       "PAY_SUB_H": {
         "msgid": "PAY_SUB_H",
         "msgstr": ["Something went wrong with the payment."]

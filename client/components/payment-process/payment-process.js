@@ -33,6 +33,7 @@ export default class PaymentProcess extends React.Component {
 
   async componentDidMount() {
     const {cookies, orgSlug, setUserData, logout, settings} = this.props;
+    const deviceMac = cookies.get(`${orgSlug}_macaddr`);
     let {userData} = this.props;
     const initialUserData = userData;
     let validatedUserData;
@@ -75,7 +76,7 @@ export default class PaymentProcess extends React.Component {
     const paymentData = preserveInitialContext ? initialUserData : userData;
     if (hasPendingPayment(paymentData)) {
       // A hosted checkout leaves the app, so the return page cannot rely on Redux.
-      storePaymentReturnContext(paymentData, settings, orgSlug);
+      storePaymentReturnContext(paymentData, settings, orgSlug, deviceMac);
     }
     setUserData({...userData});
     this.setState({isTokenValid});
@@ -166,6 +167,7 @@ export default class PaymentProcess extends React.Component {
               },
               settings,
               orgSlug,
+              context?.deviceMac,
             );
           } else {
             this.checkingPayment = false;

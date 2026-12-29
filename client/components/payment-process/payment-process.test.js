@@ -320,7 +320,13 @@ describe("Test <PaymentProcess /> cases", () => {
         payment_requires_internet: false,
       },
     });
-    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    const deviceMac = "aa:bb:cc:dd:ee:ff";
+    storePaymentReturnContext(
+      props.userData,
+      props.settings,
+      props.orgSlug,
+      deviceMac,
+    );
     axios.mockResolvedValue({status: 200, data: {status: "success"}});
     wrapper = shallow(<PaymentProcess {...props} />, {
       context: loadingContextValue,
@@ -338,6 +344,7 @@ describe("Test <PaymentProcess /> cases", () => {
       paymentId: "payment-id",
       inUpgrade: true,
       paymentRequiresInternet: false,
+      deviceMac,
     });
   });
 
@@ -541,6 +548,8 @@ describe("Test <PaymentProcess /> cases", () => {
       let finishValidation;
       let redirectContext = null;
       props = createTestProps({userData: {}, settings});
+      const deviceMac = "aa:bb:cc:dd:ee:ff";
+      props.cookies.set("default_macaddr", deviceMac, {path: "/"});
       validateToken.mockImplementation(
         () =>
           new Promise((resolve) => {
@@ -561,6 +570,7 @@ describe("Test <PaymentProcess /> cases", () => {
       finishValidation(true);
       await tick();
       const expectedContext = {
+        deviceMac,
         inUpgrade: true,
         paymentId: "payment-id",
         paymentRequiresInternet: false,
@@ -571,6 +581,7 @@ describe("Test <PaymentProcess /> cases", () => {
       );
       expect(redirectContext).toEqual(paymentIframe ? null : expectedContext);
       expect(readPaymentReturnContext("default")).toEqual(expectedContext);
+      props.cookies.remove("default_macaddr", {path: "/"});
       const completedUser = {
         ...pendingUser,
         auth_token: "test-token",

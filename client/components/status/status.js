@@ -38,11 +38,15 @@ import Loader from "../../utils/loader";
 import {initialState} from "../../reducers/organization";
 import Logout from "../organization-wrapper/lazy-logout";
 import InfoModal from "../../utils/modal";
-import {localStorage} from "../../utils/storage";
+import {localStorage, sessionStorage} from "../../utils/storage";
 import handleSession from "../../utils/session";
 import getPlanSelection from "../../utils/get-plan-selection";
 import getPlans from "../../utils/get-plans";
-import {getPaymentRoute, requiresInternet} from "../../utils/payment";
+import {
+  getPaymentRoute,
+  paymentReconnectMacKey,
+  requiresInternet,
+} from "../../utils/payment";
 import upgradePlan from "../../utils/upgrade-plan";
 import {
   storeValue,
@@ -463,7 +467,7 @@ export default class Status extends React.Component {
     this.updateSpinner();
   }
 
-  async getUserRadiusSessions(params) {
+  async getUserRadiusSessions(params, updateState = true) {
     const {cookies, orgSlug, logout, userData} = this.props;
     const url = getUserRadiusSessionsUrl(orgSlug);
     const auth_token = cookies.get(`${orgSlug}_auth_token`);
@@ -479,6 +483,9 @@ export default class Status extends React.Component {
         url,
         params,
       });
+      if (!updateState) {
+        return response;
+      }
       const {headers} = response;
       if (params.is_open) {
         options.activeSessions = response.data;
@@ -496,7 +503,7 @@ export default class Status extends React.Component {
       this.setStateSafe(options);
     } catch (error) {
       if (!this.isComponentMounted) {
-        return;
+        return undefined;
       }
       // logout only if unauthorized or forbidden
       if (
@@ -510,6 +517,7 @@ export default class Status extends React.Component {
       }
       logError(error, t`ERR_OCCUR`);
     }
+    return undefined;
   }
 
   async getUserRadiusUsage() {
@@ -705,19 +713,42 @@ export default class Status extends React.Component {
       setUserData,
       internetMode,
       captivePortalSyncAuth,
+      userData: {username},
     } = this.props;
-    const macaddr = cookies.get(`${orgSlug}_macaddr`);
-    const params = {calling_station_id: macaddr};
     if (!this.captivePortalLogoutOnly) {
       localStorage.setItem("userAutoLogin", String(userAutoLogin));
     }
     setLoading(true);
-    await this.getUserActiveRadiusSessions(params);
-    const {sessionsToLogout} = this.state;
+    let sessionsToLogout = [];
+    let reconnectNeedsPortal = false;
+    if (repeatLogin) {
+      sessionsToLogout = [];
+      if (!internetMode) {
+        const session = await this.findPaymentSession(orgSlug);
+        const {orgSlug: currentOrg, userData: currentUser} = this.props;
+        if (
+          !this.isComponentMounted ||
+          currentOrg !== orgSlug ||
+          currentUser.username !== username
+        ) {
+          return;
+        }
+        reconnectNeedsPortal =
+          session === undefined ||
+          Boolean(session && !this.logoutFormRef.current);
+        if (session) {
+          sessionsToLogout = [session];
+        }
+      }
+    } else {
+      const macaddr = cookies.get(`${orgSlug}_macaddr`);
+      await this.getUserActiveRadiusSessions({calling_station_id: macaddr});
+      ({sessionsToLogout} = this.state);
+    }
 
     // In internet mode there is no captive portal session to tear down, so
     // skip the logout form and settle the page directly below.
-    if (sessionsToLogout.length > 0 && !internetMode) {
+    if (sessionsToLogout.length > 0 && !internetMode && !reconnectNeedsPortal) {
       if (this.logoutFormRef && this.logoutFormRef.current) {
         if (!repeatLogin) {
           this.setStateSafe({loggedOut: true});
@@ -744,7 +775,14 @@ export default class Status extends React.Component {
           true,
           cookies,
         );
-        this.logoutFormRef.current.submit();
+        if (repeatLogin) {
+          // Wait for React to put the selected session ID in the logout form.
+          this.setStateSafe({sessionsToLogout}, () =>
+            this.logoutFormRef.current?.submit(),
+          );
+        } else {
+          this.logoutFormRef.current.submit();
+        }
         return;
       }
     }
@@ -757,12 +795,16 @@ export default class Status extends React.Component {
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
+      sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
       setUserData({
         ...userData,
         mustLogout: undefined,
         repeatLogin: undefined,
       });
-      if (this.loginFormRef && this.loginFormRef.current) {
+      if (reconnectNeedsPortal) {
+        setLoading(false);
+        toast.warning(t`PAY_RECONNECT_MANUALLY`);
+      } else if (this.loginFormRef && this.loginFormRef.current) {
         this.loginFormRef.current.submit();
       } else {
         setLoading(false);
@@ -779,6 +821,44 @@ export default class Status extends React.Component {
     setLoading(false);
     toast[toastLevel](toastMessage);
   };
+
+  async findPaymentSession(orgSlug) {
+    const mac = sessionStorage.getItem(paymentReconnectMacKey(orgSlug));
+    if (!mac) {
+      return undefined;
+    }
+    const response = await this.getUserRadiusSessions(
+      {is_open: true, calling_station_id: mac},
+      false,
+    );
+    // A failed or incomplete lookup isn't proof that CoA closed the session.
+    if (
+      !Array.isArray(response?.data) ||
+      response.headers?.link?.includes('rel="next"')
+    ) {
+      return undefined;
+    }
+    const normalizeMac = (value) => value.toLowerCase().replace(/-/g, ":");
+    const deviceMac = normalizeMac(mac);
+    if (
+      response.data.some(
+        (session) =>
+          !session?.calling_station_id ||
+          typeof session.calling_station_id !== "string",
+      )
+    ) {
+      return undefined;
+    }
+    const matches = response.data.filter(
+      (session) => normalizeMac(session.calling_station_id) === deviceMac,
+    );
+    if (matches.length === 0) {
+      return null;
+    }
+    return matches.length === 1 && matches[0].session_id
+      ? matches[0]
+      : undefined;
+  }
 
   /*
    * We use <iframe> to perform the POST to the captive portal login URL
@@ -919,6 +999,7 @@ export default class Status extends React.Component {
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
+      sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
       setTimeout(async () => {
         const {userData} = this.props;
         setUserData({

@@ -20,6 +20,7 @@ import {
   gatewayRoute,
   getGateways,
   getPaymentRoute,
+  paymentReconnectMacKey,
   requiresInternet,
   readPaymentReturnContext,
   selectGateway,
@@ -345,6 +346,14 @@ export default class PaymentStatus extends React.Component {
       mustLogout: mustReconnect,
       repeatLogin: mustReconnect,
     };
+    // Keep the MAC in this tab across the redirect to Status, which may clear
+    // the portal MAC cookie when the return URL has no MAC parameter.
+    const reconnectMacKey = paymentReconnectMacKey(orgSlug);
+    if (mustReconnect && paymentReturnContext.deviceMac) {
+      sessionStorage.setItem(reconnectMacKey, paymentReturnContext.deviceMac);
+    } else {
+      sessionStorage.removeItem(reconnectMacKey);
+    }
     setUserData({...userData, ...flags});
     // Keep the flags across the page reload of synchronous auth.
     Object.entries(flags).forEach(([key, value]) =>

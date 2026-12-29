@@ -90,7 +90,12 @@ export const usesPaymentIframe = (userData, settings) => {
   return Boolean(settings.payment_iframe);
 };
 
-export const storePaymentReturnContext = (userData, settings, orgSlug) => {
+export const storePaymentReturnContext = (
+  userData,
+  settings,
+  orgSlug,
+  deviceMac,
+) => {
   const paymentRequiresInternet = requiresInternet(userData, settings);
   if (typeof paymentRequiresInternet !== "boolean") {
     return;
@@ -101,9 +106,13 @@ export const storePaymentReturnContext = (userData, settings, orgSlug) => {
       inUpgrade: Boolean(userData.in_upgrade),
       paymentRequiresInternet,
       ...(userData.payment_id && {paymentId: userData.payment_id}),
+      ...(deviceMac && {deviceMac}),
     }),
   );
 };
+
+export const paymentReconnectMacKey = (orgSlug) =>
+  `${orgSlug}_paymentReconnectMac`;
 
 export const clearPaymentReturnContext = (orgSlug) => {
   if (confirmedReturn && confirmedReturn.orgSlug === orgSlug) {

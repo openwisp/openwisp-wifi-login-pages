@@ -1,4 +1,5 @@
 /* eslint-disable prefer-promise-reject-errors */
+import axios from "axios";
 import {mount, shallow} from "enzyme";
 import React from "react";
 import {act} from "react-dom/test-utils";
@@ -101,12 +102,13 @@ describe("Test <PaymentStatus /> cases", () => {
   let execCommand;
   const originalLog = console.log;
 
-  const confirmPayment = (data, settings, cookies) => {
+  const confirmPayment = (data, settings, cookies, deviceMac) => {
     cookies.set("default_auth_token", "test-token", {path: "/"});
     storePaymentReturnContext(
       {...data, payment_id: "payment-id"},
       settings,
       "default",
+      deviceMac,
     );
     getPaymentStatus.mockResolvedValue({status: "success"});
   };
@@ -1525,6 +1527,7 @@ describe("Test <PaymentStatus /> cases", () => {
 
   it("submits the captive portal login after an offline iframe upgrade", async () => {
     const cookies = new Cookies();
+    const deviceMac = "aa:bb:cc:dd:ee:ff";
     const settings = {
       ...defaultConfig.settings,
       payment_iframe: true,
@@ -1541,7 +1544,9 @@ describe("Test <PaymentStatus /> cases", () => {
       {...validatedUser, in_upgrade: true, payment_requires_internet: false},
       settings,
       cookies,
+      deviceMac,
     );
+    axios.mockResolvedValueOnce({status: 200, data: [], headers: {}});
     let resolvePaymentValidation;
     validateToken
       .mockImplementationOnce(
@@ -1627,6 +1632,10 @@ describe("Test <PaymentStatus /> cases", () => {
       "/default/status",
     );
     expect(submit).toHaveBeenCalledTimes(1);
+    expect(axios.mock.calls[0][0].params).toEqual({
+      is_open: true,
+      calling_station_id: deviceMac,
+    });
     ["mustLogin", "mustLogout", "repeatLogin"].forEach((flag) => {
       cookies.remove(`default_${flag}`, {path: "/"});
       localStorage.removeItem(`default_${flag}`);
