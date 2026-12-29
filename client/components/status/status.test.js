@@ -2695,7 +2695,12 @@ describe("<Status /> interactions", () => {
   });
 
   it("should repeat login if mustLogout and repeatLogin are true", async () => {
-    validateToken.mockReturnValue(true);
+    validateToken
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(async (_cookies, _org, update, user) => {
+        update({...user, radius_user_token: "fresh-token"});
+        return true;
+      });
     const purchasingMac = "aa:bb:cc:dd:ee:ff";
     sessionStorage.setItem("default_paymentReconnectMac", purchasingMac);
     axios
@@ -2760,13 +2765,12 @@ describe("<Status /> interactions", () => {
     status.logoutFormRef = {current: mockRef};
     status.logoutIframeRef = {current: {}};
     status.loginFormRef = {current: loginForm};
-    status.componentDidMount();
-    jest.useFakeTimers({legacyFakeTimers: true});
+    await status.componentDidMount();
+    jest.useFakeTimers();
     const componentDidMount = jest.spyOn(status, "componentDidMount");
-    await tick();
     expect(status.repeatLogin).toBe(true);
     await status.handleLogoutIframe();
-    jest.runOnlyPendingTimers();
+    await jest.runOnlyPendingTimersAsync();
     expect(status.state.loggedOut).toBe(false);
     expect(status.repeatLogin).toBe(false);
     expect(mockRef.submit.mock.calls.length).toBe(1);
@@ -2774,11 +2778,12 @@ describe("<Status /> interactions", () => {
     expect(loginForm.submit).toHaveBeenCalledTimes(1);
     expect(status.props.logout).not.toHaveBeenCalled();
     expect(setLoading.mock.calls).toEqual([[true], [true], [false]]);
-    expect(axios).toHaveBeenCalledTimes(1);
+    expect(axios).toHaveBeenCalledTimes(2);
     expect(componentDidMount.mock.calls.length).toBe(0);
     expect(setUserData.mock.calls.length).toBe(1);
     expect(setUserData).toHaveBeenCalledWith({
       ...responseData,
+      radius_user_token: "fresh-token",
       mustLogout: undefined,
       repeatLogin: undefined,
     });
@@ -4657,14 +4662,16 @@ describe("<Status /> login continuation", () => {
       session_id: "phone",
       calling_station_id: "AA-BB-CC-DD-EE-FF",
     };
-    axios.mockResolvedValueOnce({
+    axios.mockImplementationOnce(async ({params}) => ({
       status: 200,
-      data: [
-        {session_id: "laptop", calling_station_id: "00:11:22:33:44:55"},
-        purchasingSession,
-      ],
+      data: params.calling_station_id
+        ? []
+        : [
+            {session_id: "laptop", calling_station_id: "00:11:22:33:44:55"},
+            purchasingSession,
+          ],
       headers: {},
-    });
+    }));
     const submit = jest.fn();
     status.logoutFormRef.current = {
       submit: () =>
@@ -4673,10 +4680,7 @@ describe("<Status /> login continuation", () => {
 
     await status.componentDidMount();
 
-    expect(axios.mock.calls[0][0].params).toEqual({
-      is_open: true,
-      calling_station_id: purchasingMac,
-    });
+    expect(axios.mock.calls[0][0].params).toEqual({is_open: true});
     expect(submit).toHaveBeenCalledWith(purchasingSession.session_id);
     expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
   });
@@ -4740,5 +4744,88 @@ describe("<Status /> login continuation", () => {
 
     expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
     expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+  });
+
+  it("does not infer the device is disconnected when more sessions are available", async () => {
+    const {status} = await mountStatus({mustLogout: true, repeatLogin: true});
+    sessionStorage.setItem("default_paymentReconnectMac", "aa:bb:cc:dd:ee:ff");
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: [{session_id: "laptop", calling_station_id: "00:11:22:33:44:55"}],
+      headers: {link: '<https://wlp.example/sessions?page=2>; rel="next"'},
+    });
+    status.logoutFormRef.current = {submit: jest.fn()};
+
+    await status.componentDidMount();
+
+    expect(axios).toHaveBeenCalledTimes(1);
+    expect(status.logoutFormRef.current.submit).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the captive portal token after accounting confirms the logout", async () => {
+    jest.useFakeTimers();
+    const {status} = await mountStatus({
+      mustLogout: true,
+      repeatLogin: true,
+      radius_user_token: "old-token",
+    });
+    const deviceMac = "aa:bb:cc:dd:ee:ff";
+    sessionStorage.setItem("default_paymentReconnectMac", deviceMac);
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: [{session_id: "phone", calling_station_id: deviceMac}],
+      headers: {},
+    });
+    status.logoutFormRef.current = {submit: jest.fn()};
+    status.logoutIframeRef.current = {};
+    await status.componentDidMount();
+    expect(status.logoutFormRef.current.submit).toHaveBeenCalledTimes(1);
+    axios.mockResolvedValueOnce({status: 200, data: [], headers: {}});
+    validateToken.mockImplementationOnce(
+      async (_cookies, _org, update, user) => {
+        expect(user.radius_user_token).toBeUndefined();
+        update({...user, radius_user_token: "fresh-token"});
+        return true;
+      },
+    );
+    const submit = jest.fn(() => status.state.password);
+    status.loginFormRef.current.submit = submit;
+
+    await status.handleLogoutIframe();
+    await jest.runOnlyPendingTimersAsync();
+
+    expect(axios.mock.calls[1][0].params).toEqual({
+      is_open: true,
+      calling_station_id: deviceMac,
+    });
+    expect(submit).toHaveReturnedWith("fresh-token");
+    jest.useRealTimers();
+  });
+
+  it("does not log the buyer back in if accounting still reports the old session", async () => {
+    jest.useFakeTimers();
+    const {status} = await mountStatus({
+      mustLogout: true,
+      repeatLogin: true,
+      radius_user_token: "old-token",
+    });
+    const deviceMac = "aa:bb:cc:dd:ee:ff";
+    const oldSession = {session_id: "phone", calling_station_id: deviceMac};
+    sessionStorage.setItem("default_paymentReconnectMac", deviceMac);
+    axios.mockResolvedValue({status: 200, data: [oldSession], headers: {}});
+    status.logoutFormRef.current = {submit: jest.fn()};
+    status.logoutIframeRef.current = {};
+    await status.componentDidMount();
+    validateToken.mockClear();
+    const warning = jest.spyOn(toast, "warning");
+
+    await status.handleLogoutIframe();
+    await jest.runOnlyPendingTimersAsync();
+
+    expect(validateToken).not.toHaveBeenCalled();
+    expect(status.loginFormRef.current.submit).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(t`PAY_RECONNECT_MANUALLY`);
+    jest.useRealTimers();
   });
 });

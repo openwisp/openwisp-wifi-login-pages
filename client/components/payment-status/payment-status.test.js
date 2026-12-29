@@ -1634,7 +1634,6 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     expect(axios.mock.calls[0][0].params).toEqual({
       is_open: true,
-      calling_station_id: deviceMac,
     });
     ["mustLogin", "mustLogout", "repeatLogin"].forEach((flag) => {
       cookies.remove(`default_${flag}`, {path: "/"});

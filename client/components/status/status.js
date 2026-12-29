@@ -827,11 +827,9 @@ export default class Status extends React.Component {
     if (!mac) {
       return undefined;
     }
-    const response = await this.getUserRadiusSessions(
-      {is_open: true, calling_station_id: mac},
-      false,
-    );
-    // A failed or incomplete lookup isn't proof that CoA closed the session.
+    const response = await this.getUserRadiusSessions({is_open: true}, false);
+    // RADIUS filters MACs by exact spelling on this endpoint; compare locally.
+    // If the first page is incomplete, do not assume there are no other matches.
     if (
       !Array.isArray(response?.data) ||
       response.headers?.link?.includes('rel="next"')
@@ -995,21 +993,76 @@ export default class Status extends React.Component {
     }
 
     if (repeatLogin) {
+      const {userData: buyer, language} = this.props;
+      const {sessionsToLogout} = this.state;
+      const [oldSession] = sessionsToLogout;
+      const isCurrent = () => {
+        const {orgSlug: currentOrg, userData} = this.props;
+        return (
+          this.isComponentMounted &&
+          currentOrg === orgSlug &&
+          userData.username === buyer.username
+        );
+      };
       this.repeatLogin = false;
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
       sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
       setTimeout(async () => {
-        const {userData} = this.props;
+        if (!isCurrent()) return;
+        let {userData} = this.props;
+        let needsPortal = false;
+        if (!captivePortalSyncAuth && oldSession?.calling_station_id) {
+          // Accounting-Stop can revoke the token issued before logout. Refresh
+          // only after the configured wait and after the old session is gone.
+          const response = await this.getUserRadiusSessions(
+            {is_open: true, calling_station_id: oldSession.calling_station_id},
+            false,
+          );
+          if (!isCurrent()) return;
+          needsPortal =
+            !Array.isArray(response?.data) ||
+            Boolean(response.headers?.link?.includes('rel="next"')) ||
+            response.data.some(
+              (session) => session.session_id === oldSession.session_id,
+            );
+          if (!needsPortal) {
+            let refreshedUser;
+            const valid = await validateToken(
+              cookies,
+              orgSlug,
+              (data) => {
+                refreshedUser = data;
+              },
+              {...userData, radius_user_token: undefined},
+              logout,
+              language,
+              isCurrent,
+            );
+            if (!isCurrent()) return;
+            if (!valid) {
+              setLoading(false);
+              return;
+            }
+            needsPortal =
+              !refreshedUser?.radius_user_token ||
+              refreshedUser.username !== buyer.username;
+            if (!needsPortal) userData = refreshedUser;
+          }
+        }
         setUserData({
           ...userData,
           mustLogout: undefined,
           repeatLogin: undefined,
         });
         setLoading(false);
-        if (this.loginFormRef && this.loginFormRef.current) {
-          this.loginFormRef.current.submit();
+        if (needsPortal) {
+          toast.warning(t`PAY_RECONNECT_MANUALLY`);
+        } else if (this.loginFormRef.current) {
+          this.setStateSafe({password: userData.radius_user_token}, () => {
+            if (isCurrent()) this.loginFormRef.current?.submit();
+          });
         }
       }, wait_after);
     }
