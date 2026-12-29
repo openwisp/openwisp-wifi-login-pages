@@ -4402,7 +4402,22 @@ describe("<Status /> interactions", () => {
     const submit = jest.fn();
     status.logoutFormRef = {current: createMockForm("https://[", submit)};
     const error = jest.spyOn(toast, "error");
+    const logoutFlags = [
+      "default_mustLogout",
+      "default_repeatLogin",
+      "default_captivePortalLogoutOnly",
+    ];
+    if (repeatLogin || portalOnly) {
+      logoutFlags.forEach((key) => {
+        props.cookies.set(key, true, {path: "/"});
+        localStorage.setItem(key, "true");
+      });
+    }
     await status.handleLogout(false, repeatLogin);
+    logoutFlags.forEach((key) => {
+      expect(props.cookies.get(key)).toBeUndefined();
+      expect(localStorage.getItem(key)).toBeNull();
+    });
     expect(submit).not.toHaveBeenCalled();
     expect(setLoading).toHaveBeenLastCalledWith(false);
     expect(props.cookies.get("default_logoutFormSubmitted")).toBeUndefined();
@@ -4451,10 +4466,17 @@ describe("<Status /> interactions", () => {
       input_octets: 0,
       output_octets: 0,
     };
+    const pastSession = {
+      ...session,
+      session_id: 2,
+      stop_time: "2021-07-08T01:22:28-04:00",
+    };
     status.setState({
       activeSessions: [session],
-      pastSessions: [],
-      sessionsToLogout: [session],
+      pastSessions: [pastSession],
+      sessionsToLogout: [],
+      currentPage: 3,
+      hasMoreSessions: false,
     });
     status.logoutFormRef = {
       current: {action: "http://example.com"},
@@ -4473,7 +4495,10 @@ describe("<Status /> interactions", () => {
     expect(status.getUserPastRadiusSessions).not.toHaveBeenCalled();
     expect(status.getUserActiveRadiusSessions).not.toHaveBeenCalled();
     expect(status.state.activeSessions).toEqual([session]);
-    expect(status.state.pastSessions).toEqual([]);
+    expect(status.state.pastSessions).toEqual([pastSession]);
+    expect(status.state.sessionsToLogout).toEqual([]);
+    expect(status.state.currentPage).toBe(3);
+    expect(status.state.hasMoreSessions).toBe(false);
 
     status.submitCaptivePortalForm.mockRestore();
     status.getUserPastRadiusSessions.mockRestore();
