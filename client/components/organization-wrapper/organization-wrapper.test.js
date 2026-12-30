@@ -795,7 +795,7 @@ describe("Test Organization Wrapper for pending verification user", () => {
     expect(JSON.stringify(pathMap["complete-signup"])).toEqual(
       JSON.stringify(
         <Suspense fallback={<Loader />}>
-          <CompleteSignup navigate={props.navigate} />
+          <CompleteSignup cookies={props.cookies} navigate={props.navigate} />
         </Suspense>,
       ),
     );

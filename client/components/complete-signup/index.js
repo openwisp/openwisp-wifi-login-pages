@@ -1,7 +1,7 @@
 import {connect} from "react-redux";
 
 import Component from "./complete-signup";
-import {setTitle, setUserData} from "../../actions/dispatchers";
+import {logout, setTitle, setUserData} from "../../actions/dispatchers";
 
 const mapStateToProps = (state) => {
   const conf = state.organization.configuration;
@@ -18,6 +18,7 @@ const mapStateToProps = (state) => {
 const mapDispatchToProps = (dispatch) => ({
   setTitle: setTitle(dispatch),
   setUserData: setUserData(dispatch),
+  logout: logout(dispatch),
 });
 
 export default connect(mapStateToProps, mapDispatchToProps)(Component);

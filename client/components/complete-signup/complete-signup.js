@@ -3,6 +3,7 @@ import "./index.css";
 
 import PropTypes from "prop-types";
 import React from "react";
+import {Cookies} from "react-cookie";
 import {toast} from "react-toastify";
 import {t} from "ttag";
 
@@ -12,10 +13,11 @@ import getError from "../../utils/get-error";
 import getPlanSelection from "../../utils/get-plan-selection";
 import getPlans from "../../utils/get-plans";
 import logError from "../../utils/log-error";
-import {getPaymentRoute} from "../../utils/payment";
+import {getPaymentRoute, hasPendingPayment} from "../../utils/payment";
 import {getVerificationRoute} from "../../utils/pending-verification";
 import upgradePlan from "../../utils/upgrade-plan";
 import updateRegistrationMethod from "../../utils/update-registration-method";
+import validateToken from "../../utils/validate-token";
 import Contact from "../contact-box";
 
 const handleFlowError = (error, setErrorsState) => {
@@ -110,6 +112,54 @@ export default class CompleteSignup extends React.Component {
     }
   };
 
+  finishBankCard = async (paymentUserData) => {
+    const {setLoading} = this.context;
+    const {
+      orgSlug,
+      settings,
+      language,
+      setUserData,
+      logout = () => {},
+      cookies = new Cookies(),
+    } = this.props;
+    await updateRegistrationMethod(
+      orgSlug,
+      "bank_card",
+      paymentUserData.auth_token,
+      language,
+    );
+    const pendingUser = {
+      ...paymentUserData,
+      method: "bank_card",
+      radius_user_token: undefined,
+    };
+    let refreshedUser = null;
+    // The plan response predates the method update, so refresh the token
+    // to read the current purchase state before routing to payment.
+    const valid = await validateToken(
+      cookies,
+      orgSlug,
+      (data) => {
+        refreshedUser = {...pendingUser, ...data};
+        setUserData(refreshedUser);
+      },
+      pendingUser,
+      logout,
+      language,
+    );
+    if (!this.isComponentMounted) {
+      return;
+    }
+    if (!valid || !refreshedUser) {
+      setLoading(false);
+      return;
+    }
+    this.finalOperations(
+      refreshedUser,
+      getPaymentRoute(orgSlug, refreshedUser, settings),
+    );
+  };
+
   /**
    * Handles auto-transition based on organization settings.
    * - If subscriptions disabled: proceed with registration method update
@@ -117,6 +167,17 @@ export default class CompleteSignup extends React.Component {
    */
   handleAutoTransition = async ({orgSlug, userData, settings, language}) => {
     const {setLoading} = this.context;
+    if (settings.subscriptions && hasPendingPayment(userData)) {
+      try {
+        await this.finishBankCard(userData);
+      } catch (error) {
+        if (this.isComponentMounted) {
+          handleFlowError(error, (errors) => this.setStateSafe({errors}));
+          setLoading(false);
+        }
+      }
+      return;
+    }
     // If subscriptions are disabled, proceed with auto-transition
     if (!settings.subscriptions) {
       try {
@@ -172,8 +233,7 @@ export default class CompleteSignup extends React.Component {
    */
   handleSubmitPlan = async (planIndex) => {
     const {setLoading} = this.context;
-    const {orgSlug, userData, setUserData, navigate, settings, language} =
-      this.props;
+    const {orgSlug, userData, settings, language} = this.props;
     const {plans, submitting} = this.state;
     const selectedPlan = plans[planIndex];
     if (!selectedPlan || submitting) {
@@ -201,22 +261,7 @@ export default class CompleteSignup extends React.Component {
       // For free plans, check mobile_phone_verification setting
       let nextUserData;
       if (requiresPayment) {
-        await updateRegistrationMethod(
-          orgSlug,
-          "bank_card",
-          userData.auth_token,
-          language,
-        );
-        nextUserData = {
-          ...userData,
-          ...payment,
-          method: "bank_card",
-        };
-        if (this.isComponentMounted) {
-          setUserData(nextUserData);
-          navigate(getPaymentRoute(orgSlug, nextUserData, settings));
-          setLoading(false);
-        }
+        await this.finishBankCard({...userData, ...payment});
         return;
       }
 
@@ -364,6 +409,12 @@ CompleteSignup.propTypes = {
   }).isRequired,
   setTitle: PropTypes.func.isRequired,
   setUserData: PropTypes.func.isRequired,
+  logout: PropTypes.func,
+  cookies: PropTypes.instanceOf(Cookies),
   navigate: PropTypes.func.isRequired,
   language: PropTypes.string.isRequired,
+};
+CompleteSignup.defaultProps = {
+  logout: () => {},
+  cookies: undefined,
 };

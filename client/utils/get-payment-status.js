@@ -3,7 +3,6 @@ import {t} from "ttag";
 import {toast} from "react-toastify";
 import {paymentStatusUrl} from "../constants";
 import logError from "./log-error";
-import {confirmPaymentReturn} from "./payment";
 
 export const getPaymentStatus = async (
   orgSlug,
@@ -39,7 +38,17 @@ export const getPaymentStatus = async (
     logError(response, "get-payment-status returned a non 200 response status");
     return false;
   } catch (error) {
-    logError(error, "get-payment-status returned a non 200 response status");
+    if (isCurrent()) {
+      logError(error, "get-payment-status returned a non 200 response status");
+    }
+    // Callers need to distinguish expired credentials from an unavailable
+    // status so they can send the user through sign-in recovery.
+    if (
+      error.response?.status === 401 ||
+      error.response?.data?.code === "payment_abuse_deactivated"
+    ) {
+      throw error;
+    }
     return false;
   }
 };
@@ -51,6 +60,7 @@ const getPaymentStatusRedirectUrl = async (
   setUserData,
   userData,
   isCurrent = () => true,
+  getCurrentUserData = () => userData,
 ) => {
   const payment = await getPaymentStatus(
     orgSlug,
@@ -61,19 +71,21 @@ const getPaymentStatusRedirectUrl = async (
   if (!isCurrent()) {
     return null;
   }
-  const {status: paymentStatus, reason} = payment || {};
+  const verifiedPayment = payment
+    ? {...payment, payment_id: payment.payment_id || paymentId}
+    : payment;
+  // A verified lookup can finish after the same buyer's token or user data changes.
+  const currentUserData = getCurrentUserData() || userData;
+  const {status: paymentStatus, reason} = verifiedPayment || {};
   switch (paymentStatus) {
     case "waiting":
-      return `/${orgSlug}/payment/draft`;
     case "processing":
       return `/${orgSlug}/payment/processing`;
     case "success":
-      // The return page can skip its status request only after fulfillment.
-      confirmPaymentReturn(orgSlug, paymentId);
       if (setUserData && userData) {
         setUserData({
-          ...userData,
-          is_verified: true,
+          ...currentUserData,
+          payment_outcome: verifiedPayment,
           payment_url: null,
           // For refreshing of radius_user_token which is required
           // when the user is upgrading from the status modal after
@@ -83,16 +95,17 @@ const getPaymentStatusRedirectUrl = async (
       }
       return `/${orgSlug}/payment/${paymentStatus}`;
     case "failed":
-      if (reason === "cancelled") {
-        return `/${orgSlug}/payment/cancelled`;
-      }
-      setUserData({...userData, payment_url: null});
-      return `/${orgSlug}/payment/${paymentStatus}`;
+      // Older servers do not return an order ID, but the authenticated
+      // status response is still evidence of the payment's outcome.
+      setUserData({
+        ...currentUserData,
+        payment_url: null,
+        payment_outcome: verifiedPayment,
+      });
+      return `/${orgSlug}/payment/${reason === "cancelled" ? "cancelled" : "failed"}`;
     default:
-      // Request failed
       toast.error(t`ERR_OCCUR`);
-      setUserData({...userData, payment_url: null});
-      return `/${orgSlug}/payment/failed`;
+      return `/${orgSlug}/payment/processing`;
   }
 };
 

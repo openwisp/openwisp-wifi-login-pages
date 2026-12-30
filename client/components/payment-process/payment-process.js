@@ -7,11 +7,14 @@ import {toast} from "react-toastify";
 import {t} from "ttag";
 import LoadingContext from "../../utils/loading-context";
 import Loader from "../../utils/loader";
-import validateToken from "../../utils/validate-token";
+import validateToken, {
+  handlePaymentAbuseDeactivated,
+  handlePaymentStatusUnauthorized,
+} from "../../utils/validate-token";
 import getPaymentStatusRedirectUrl from "../../utils/get-payment-status";
-import {sessionStorage} from "../../utils/storage";
 import {
   gatewayRoute,
+  getPaymentLoginUrl,
   getPaymentRoute,
   hasPendingPayment,
   readPaymentReturnContext,
@@ -24,7 +27,6 @@ export default class PaymentProcess extends React.Component {
     super(props);
     this.iframeRef = React.createRef();
     this.isComponentMounted = true;
-    this.checkingPayment = false;
     this.state = {
       isTokenValid: null,
       iframeHeight: 450,
@@ -33,7 +35,6 @@ export default class PaymentProcess extends React.Component {
 
   async componentDidMount() {
     const {cookies, orgSlug, setUserData, logout, settings} = this.props;
-    const deviceMac = cookies.get(`${orgSlug}_macaddr`);
     let {userData} = this.props;
     const initialUserData = userData;
     let validatedUserData;
@@ -63,20 +64,22 @@ export default class PaymentProcess extends React.Component {
     ({userData} = this.props);
     userData = validatedUserData || userData;
     const initialPayment = hasPendingPayment(initialUserData);
-    // Token validation can clear the payment ID or upgrade fields once the
-    // order completes. Keep the original details so the return page can verify
-    // the payment and decide whether the buyer already has a portal session.
+    // A completed-payment refresh can clear fields needed to restore portal
+    // access, so retain the pending payment's original context in that case.
     const preserveInitialContext =
       initialPayment &&
       (!hasPendingPayment(userData) ||
-        (initialUserData.payment_id && !userData.payment_id) ||
         (initialUserData.in_upgrade && !userData.in_upgrade) ||
         (typeof initialUserData.payment_requires_internet === "boolean" &&
           userData.payment_requires_internet === undefined));
     const paymentData = preserveInitialContext ? initialUserData : userData;
     if (hasPendingPayment(paymentData)) {
-      // A hosted checkout leaves the app, so the return page cannot rely on Redux.
-      storePaymentReturnContext(paymentData, settings, orgSlug, deviceMac);
+      storePaymentReturnContext(
+        paymentData,
+        settings,
+        orgSlug,
+        cookies.get(`${orgSlug}_macaddr`),
+      );
     }
     setUserData({...userData});
     this.setState({isTokenValid});
@@ -91,7 +94,7 @@ export default class PaymentProcess extends React.Component {
   }
 
   handlePostMessage = async (event) => {
-    const {userData, orgSlug, setUserData, navigate, settings, cookies} =
+    const {userData, orgSlug, setUserData, navigate, cookies, logout, settings} =
       this.props;
     const {setLoading} = this.context;
     const {message, type} = event.data;
@@ -103,51 +106,52 @@ export default class PaymentProcess extends React.Component {
     ) {
       switch (type) {
         case "paymentClose": {
-          // Duplicate close messages can start concurrent status checks and
-          // schedule the same reconnect more than once before navigation.
-          if (this.checkingPayment) {
-            return;
-          }
-          const context = readPaymentReturnContext(orgSlug);
-          // Late messages from an earlier iframe must not replace this order.
-          if (
-            (context &&
-              context.paymentId &&
-              context.paymentId !== message.paymentId) ||
-            (userData.payment_id && userData.payment_id !== message.paymentId)
-          ) {
-            return;
-          }
+          const returnContext = readPaymentReturnContext(orgSlug);
           this.checkingPayment = true;
-          // A delayed response must not update a newer checkout or an unmounted page.
-          const isCurrentPayment = () => {
-            const currentContext = readPaymentReturnContext(orgSlug);
-            const {userData: currentUser, orgSlug: currentOrg} = this.props;
-            return (
-              this.isComponentMounted &&
-              currentOrg === orgSlug &&
-              (!currentContext?.paymentId ||
-                currentContext.paymentId === message.paymentId) &&
-              (!currentUser.payment_id ||
-                currentUser.payment_id === message.paymentId)
+          let redirectUrl;
+          try {
+            // Get payment status from the backend
+            redirectUrl = await getPaymentStatusRedirectUrl(
+              orgSlug,
+              message.paymentId,
+              {
+                tokenType: "Bearer",
+                tokenValue: userData.auth_token,
+              },
+              setUserData,
+              userData,
             );
-          };
-          // The iframe signals that checkout closed. Only the backend can confirm payment.
-          const redirectUrl = await getPaymentStatusRedirectUrl(
-            orgSlug,
-            message.paymentId,
-            {
-              tokenType: "Bearer",
-              tokenValue:
-                sessionStorage.getItem(`${orgSlug}_auth_token`) ||
-                userData.auth_token ||
-                cookies.get(`${orgSlug}_auth_token`),
-            },
-            setUserData,
-            userData,
-            isCurrentPayment,
-          );
-          if (!isCurrentPayment()) {
+          } catch (error) {
+            this.checkingPayment = false;
+            if (!this.isComponentMounted) {
+              return;
+            }
+            if (error.response?.data?.code === "payment_abuse_deactivated") {
+              handlePaymentAbuseDeactivated(
+                error.response.data,
+                cookies,
+                orgSlug,
+                logout,
+                setUserData,
+              );
+              setLoading(false, this);
+              navigate(getPaymentLoginUrl(orgSlug, "processing"));
+              return;
+            }
+            if (error.response?.status === 401) {
+              handlePaymentStatusUnauthorized(
+                cookies,
+                orgSlug,
+                logout,
+                setUserData,
+              );
+              setLoading(false, this);
+              navigate(getPaymentLoginUrl(orgSlug, "processing"));
+              return;
+            }
+            throw error;
+          }
+          if (!this.isComponentMounted || !redirectUrl) {
             this.checkingPayment = false;
             return;
           }
@@ -155,22 +159,22 @@ export default class PaymentProcess extends React.Component {
             redirectUrl === `/${orgSlug}/payment/success` ||
             redirectUrl === `/${orgSlug}/payment/processing`
           ) {
-            // Keep the payment ID and checkout context for the return page.
             storePaymentReturnContext(
               {
                 ...userData,
+                username: returnContext?.username || userData.username,
+                order_id: returnContext?.orderId || userData.order_id,
                 payment_id: message.paymentId,
-                ...(context && {
-                  in_upgrade: context.inUpgrade,
-                  payment_requires_internet: context.paymentRequiresInternet,
+                ...(returnContext && {
+                  in_upgrade: returnContext.inUpgrade,
+                  payment_requires_internet:
+                    returnContext.paymentRequiresInternet,
                 }),
               },
               settings,
               orgSlug,
-              context?.deviceMac,
+              returnContext?.deviceMac || cookies.get(`${orgSlug}_macaddr`),
             );
-          } else {
-            this.checkingPayment = false;
           }
           navigate(redirectUrl);
           break;
@@ -200,17 +204,16 @@ export default class PaymentProcess extends React.Component {
     const {isTokenValid, iframeHeight} = this.state;
 
     // not registered with bank card flow
-    if (isTokenValid && !userData.payment_url) {
-      // The status check clears the payment URL before navigating to the result.
-      // Redirecting here would skip the success page and its captive portal reconnect.
-      if (this.checkingPayment && isAuthenticated !== false) {
-        return <Loader />;
-      }
+    if (isTokenValid && !userData.payment_url && !this.checkingPayment) {
       return redirectToStatus();
     }
 
     // likely somebody opening this page by mistake
     if (isAuthenticated === false) {
+      return redirectToStatus();
+    }
+
+    if (userData.payment_blocked || userData.remaining_payment_attempts === 0) {
       return redirectToStatus();
     }
 

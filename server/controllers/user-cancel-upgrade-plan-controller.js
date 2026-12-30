@@ -31,6 +31,7 @@ const userCancelUpgradePlan = (req, res) => {
     },
     url: `${host}${userUpgradeCancelUrl}`,
     timeout,
+    ...(req.body && req.body.order_id && {data: {order_id: req.body.order_id}}),
   })
     .then((response) =>
       res.status(response.status).type("application/json").send(response.data),

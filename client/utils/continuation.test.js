@@ -33,6 +33,7 @@ describe("continuation destinations", () => {
     "/default/change-phone-number",
     "/default/payment/draft",
     "/default/payment/gateway",
+    "/default/payment/processing",
     "/default/payment/success",
     "/default/payment/failed",
     "/default/payment/process/",

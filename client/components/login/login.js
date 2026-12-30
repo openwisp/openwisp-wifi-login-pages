@@ -38,7 +38,7 @@ import {
   cleanContinuationSearch,
   isRoute,
 } from "../../utils/continuation";
-import {storeValue} from "../../utils/synced-storage";
+import {clearStoredValue, storeValue} from "../../utils/synced-storage";
 import {gatewayRoute, requiresInternet} from "../../utils/payment";
 import routes from "../../constants/routes";
 
@@ -373,6 +373,20 @@ export default class Login extends React.Component {
       captivePortalSyncAuth,
     } = this.props;
     const isInternetRequired = requiresInternet(user, settings);
+    if (user.payment_blocked || user.remaining_payment_attempts === 0) {
+      clearContinuation();
+      clearStoredValue(`${orgSlug}_proceedToPayment`, cookies);
+      setUserData({...user, proceedToPayment: false});
+      authenticate(true);
+      navigate(`/${orgSlug}/status`);
+      return;
+    }
+    if (isInternetRequired && user.payment_warning) {
+      clearContinuation();
+      authenticate(true);
+      navigate(`/${orgSlug}/payment/draft`);
+      return;
+    }
     if (isInternetRequired) {
       const flags = {proceedToPayment: true, mustLogin: true};
       setUserData({...user, ...flags});
