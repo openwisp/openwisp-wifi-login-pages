@@ -10,6 +10,13 @@ const schema = yaml.CORE_SCHEMA.withTags(
   yaml.setTag,
 );
 
-const load = (source) => yaml.load(source, {schema});
+const load = (source) => {
+  const documents = yaml.loadAll(source, {schema});
+  // An empty or comment-only variant inherits the base configuration.
+  if (documents.length === 0) return {};
+  if (documents.length > 1)
+    throw new yaml.YAMLException("Expected a single configuration document");
+  return documents[0];
+};
 
 module.exports = {load, dump: yaml.dump};
