@@ -959,6 +959,15 @@ export default class PaymentStatus extends React.Component {
       }
       return true;
     };
+    if (
+      this.isOlderPaymentReturn &&
+      orderId &&
+      userData.order_id &&
+      orderId !== userData.order_id
+    ) {
+      navigate(`/${orgSlug}/status`);
+      return;
+    }
     if (!isCurrentPurchase()) {
       return;
     }
@@ -1211,6 +1220,9 @@ export default class PaymentStatus extends React.Component {
       return this.renderFailed(Boolean(inUpgrade || this.wasUpgrade));
     }
     if (returnStatusPending) {
+      const hasReturnLookup = Boolean(
+        readPaymentReturnContext(orgSlug)?.paymentId,
+      );
       return (
         <div className="container content">
           <p>
@@ -1218,14 +1230,20 @@ export default class PaymentStatus extends React.Component {
               ? t`Your payment is being processed. Please check again.`
               : t`Your payment status is not available yet. Please check again.`}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              this.resolveStatus(null);
-            }}
-          >
-            {t`Check payment status`}
-          </button>
+          {hasReturnLookup ? (
+            <button
+              type="button"
+              onClick={() => {
+                this.resolveStatus(null);
+              }}
+            >
+              {t`Check payment status`}
+            </button>
+          ) : (
+            <Link className="button full" to={`/${orgSlug}/status`}>
+              {t`PAY_GO_BACK_BTN`}
+            </Link>
+          )}
         </div>
       );
     }
