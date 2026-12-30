@@ -721,7 +721,14 @@ export default class Status extends React.Component {
     if (!this.captivePortalLogoutOnly) {
       localStorage.setItem("userAutoLogin", String(userAutoLogin));
     }
-    setLoading(true);
+    if (repeatLogin) {
+      // The delayed reconnect callback must release only this operation's
+      // loader if it becomes stale, so record a unique owner for it.
+      this.loadingOwner = {};
+      setLoading(true, this.loadingOwner);
+    } else {
+      setLoading(true);
+    }
     let sessionsToLogout = [];
     if (repeatLogin) {
       if (!internetMode) {
@@ -732,10 +739,11 @@ export default class Status extends React.Component {
           currentOrg !== orgSlug ||
           currentUser.username !== username
         ) {
+          setLoading(false, this.loadingOwner);
           return;
         }
         if (session === false) {
-          setLoading(false);
+          setLoading(false, this.loadingOwner);
           return;
         }
         if (session) {
@@ -1006,6 +1014,10 @@ export default class Status extends React.Component {
       const {userData: buyer, language} = this.props;
       const {sessionsToLogout} = this.state;
       const [oldSession] = sessionsToLogout;
+      // Release only this operation's loader if the delayed work below
+      // becomes stale. The wrapper ignores a non-matching owner, so a
+      // newer operation keeps its loader.
+      const {loadingOwner} = this;
       const isCurrent = () => {
         const {orgSlug: currentOrg, userData} = this.props;
         return (
@@ -1020,7 +1032,10 @@ export default class Status extends React.Component {
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
       sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
       setTimeout(async () => {
-        if (!isCurrent()) return;
+        if (!isCurrent()) {
+          setLoading(false, loadingOwner);
+          return;
+        }
         let {userData} = this.props;
         let needsPortal = false;
         if (!captivePortalSyncAuth && oldSession?.calling_station_id) {
@@ -1030,7 +1045,10 @@ export default class Status extends React.Component {
             {is_open: true, calling_station_id: oldSession.calling_station_id},
             false,
           );
-          if (!isCurrent()) return;
+          if (!isCurrent()) {
+            setLoading(false, loadingOwner);
+            return;
+          }
           needsPortal =
             !Array.isArray(response?.data) ||
             Boolean(response.headers?.link?.includes('rel="next"')) ||
@@ -1050,9 +1068,12 @@ export default class Status extends React.Component {
               language,
               isCurrent,
             );
-            if (!isCurrent()) return;
+            if (!isCurrent()) {
+              setLoading(false, loadingOwner);
+              return;
+            }
             if (!valid) {
-              setLoading(false);
+              setLoading(false, loadingOwner);
               return;
             }
             needsPortal =
@@ -1066,7 +1087,7 @@ export default class Status extends React.Component {
           mustLogout: undefined,
           repeatLogin: undefined,
         });
-        setLoading(false);
+        setLoading(false, loadingOwner);
         if (needsPortal) {
           toast.warning(t`PAY_RECONNECT_MANUALLY`);
         } else if (this.loginFormRef.current) {
