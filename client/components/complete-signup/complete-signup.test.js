@@ -11,10 +11,12 @@ import CompleteSignup from "./complete-signup";
 import getPlans from "../../utils/get-plans";
 import upgradePlan from "../../utils/upgrade-plan";
 import updateRegistrationMethod from "../../utils/update-registration-method";
+import validateToken from "../../utils/validate-token";
 
 jest.mock("../../utils/update-registration-method");
 jest.mock("../../utils/get-plans");
 jest.mock("../../utils/upgrade-plan");
+jest.mock("../../utils/validate-token");
 
 const plans = [
   {
@@ -67,6 +69,13 @@ describe("<CompleteSignup />", () => {
     updateRegistrationMethod.mockReset();
     getPlans.mockReset();
     upgradePlan.mockReset();
+    validateToken.mockReset();
+    validateToken.mockImplementation(
+      async (_cookies, _orgSlug, setUserData, userData) => {
+        setUserData(userData);
+        return true;
+      },
+    );
     CompleteSignup.contextTypes = {
       setLoading: PropTypes.func,
     };
@@ -434,5 +443,30 @@ describe("<CompleteSignup />", () => {
     wrapper.instance().setStateSafe({submittingMethod: "mobile_phone"});
 
     expect(setStateSpy).not.toHaveBeenCalled();
+  });
+
+  it("resumes an existing pending payment instead of loading plans", async () => {
+    getPlans.mockClear();
+    updateRegistrationMethod.mockResolvedValue({method: "bank_card"});
+    const pendingUser = {
+      auth_token: "test-token",
+      payment_id: "payment-1",
+      order_id: "order-1",
+      payment_url: "https://payment.example/1",
+      payment_requires_internet: true,
+    };
+    const resumeProps = {...props, userData: pendingUser};
+    shallow(<CompleteSignup {...resumeProps} />, {
+      context: loadingContextValue,
+    });
+    await tick();
+    expect(getPlans).not.toHaveBeenCalled();
+    expect(updateRegistrationMethod).toHaveBeenCalledWith(
+      "default",
+      "bank_card",
+      "test-token",
+      "en",
+    );
+    expect(resumeProps.navigate).toHaveBeenCalledWith("/default/payment/draft");
   });
 });

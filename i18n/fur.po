@@ -506,6 +506,9 @@ msgstr "Copie colieg"
 msgid "PAY_LINK_COPY_HINT"
 msgstr "Cliche par copiâ"
 
+msgid "PAY_RECONNECT_MANUALLY"
+msgstr "Torne conetiti al WiFi e jentre dal portâl di acès par doprâ il to gnûf plan."
+
 #: client/components/password-reset/password-reset.js:32
 msgid "PWD_RESET_TITL"
 msgstr "Torne a impuestâ la password"
@@ -792,5 +795,65 @@ msgstr "Spiete un moment e torne controle. Se il paiament ti è za stât addebit
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Controle il stât dal paiament"
 
-msgid "PAY_RECONNECT_MANUALLY"
-msgstr "Torne conetiti al WiFi e jentre dal portâl di acès par doprâ il to gnûf plan."
+#: client/components/payment-status/payment-status.js
+msgid "You've used all payment attempts for this purchase."
+msgstr ""
+
+#: client/components/payment-status/payment-status.js
+#, javascript-format
+msgid "You have ${ remaining } payment attempt left, including this one."
+msgid_plural "You have ${ remaining } payment attempts left, including this one."
+msgstr[0] ""
+msgstr[1] ""
+
+#: client/components/payment-status/payment-status.js
+#, javascript-format
+msgid "You have ${ remaining } payment attempt left for this purchase."
+msgid_plural "You have ${ remaining } payment attempts left for this purchase."
+msgstr[0] ""
+msgstr[1] ""
+
+#: client/components/payment-status/payment-status.js
+msgid "Your payment status is not available yet. Please check again."
+msgstr ""
+
+#: client/components/payment-status/payment-status.js
+msgid "Check payment status"
+msgstr ""
+
+#: client/components/payment-status/payment-status.js
+msgid "Your payment is being processed. Please check again."
+msgstr "Il to paiament al è in elaborazion. Controle di gnûf."
+
+#: client/components/payment-status/payment-status.js
+msgid "Your payment was received and requires review. Please contact support."
+msgstr ""
+
+#: client/components/payment-status/payment-status.js
+msgid "We couldn't prepare another payment. Please try again later or contact support."
+msgstr ""
+
+#: client/utils/get-error-text.js
+#, javascript-format
+msgid "You can try again after ${ localRetryTime }."
+msgstr "Al puedis tornâ a provâ dopo des ${ localRetryTime }."
+
+#: client/utils/get-error-text.js
+msgid "Please try again later. If you still cannot recover your purchase, contact support."
+msgstr "Torne a provâ plui tart. Se no rivis a recuperâ il to acuist, contate il supuart."
+
+#: client/utils/validate-token.js
+msgid "Your account has been deactivated after repeated unsuccessful payments."
+msgstr "Il to account al è stât disativât dopo plui paiaments no riessûts."
+
+#: client/utils/validate-token.js
+msgid "Contact support to restore your account."
+msgstr "Contate il supuart par tornâ a ativâ il to account."
+
+#: client/components/payment-status/payment-status.js client/components/status/status.js client/utils/get-error-text.js
+msgid "Payments are temporarily unavailable. Please try again later."
+msgstr ""
+
+#: client/components/payment-status/payment-status.js
+msgid "Further unsuccessful payments may restrict your access to this service."
+msgstr ""

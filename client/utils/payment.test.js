@@ -2,11 +2,14 @@ import axios from "axios";
 import {
   getGateways,
   getPaymentRoute,
-  readPaymentReturnContext,
+  getPaymentLoginUrl,
   requiresInternet,
   clearPaymentReturnContext,
+  readPaymentReturnContext,
+  restorePaymentReturnContext,
   selectGateway,
   storePaymentReturnContext,
+  takePaymentReturnContext,
   usesPaymentIframe,
 } from "./payment";
 import {sessionStorage} from "./storage";
@@ -90,39 +93,31 @@ describe("payment utilities", () => {
     expect(usesPaymentIframe({payment_iframe: null}, {})).toBe(null);
   });
 
-  it("keeps the payment return context until it is cleared", () => {
+  it("restores an external payment return context once", () => {
     const userData = {
       in_upgrade: true,
       payment_requires_internet: false,
     };
-    storePaymentReturnContext(userData, {}, "default");
-    expect(readPaymentReturnContext("default")).toEqual({
+    storePaymentReturnContext(userData, {});
+    expect(takePaymentReturnContext()).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
-    expect(readPaymentReturnContext("default")).not.toBeNull();
-    clearPaymentReturnContext("default");
-    expect(readPaymentReturnContext("default")).toBeNull();
+    expect(takePaymentReturnContext()).toBe(null);
   });
 
-  it("keeps pending payment returns for two organizations independently", () => {
-    storePaymentReturnContext({payment_id: "first-payment"}, {}, "first");
-    expect(readPaymentReturnContext("second")).toBeNull();
-    storePaymentReturnContext({payment_id: "second-payment"}, {}, "second");
-
-    expect(readPaymentReturnContext("first")?.paymentId).toBe("first-payment");
-    expect(readPaymentReturnContext("second")?.paymentId).toBe(
-      "second-payment",
+  it("clears a pending payment return context", () => {
+    storePaymentReturnContext(
+      {in_upgrade: true, payment_requires_internet: false},
+      {},
     );
-    clearPaymentReturnContext("second");
-    expect(readPaymentReturnContext("first")?.paymentId).toBe("first-payment");
-    expect(readPaymentReturnContext("second")).toBeNull();
+    clearPaymentReturnContext();
+    expect(takePaymentReturnContext()).toBe(null);
   });
 
   it("rejects malformed payment return contexts", () => {
-    sessionStorage.setItem("default_payment_return_context", "not json");
-    expect(readPaymentReturnContext("default")).toBeNull();
-    expect(sessionStorage.getItem("default_payment_return_context")).toBeNull();
+    sessionStorage.setItem("ow_payment_return_context", "not json");
+    expect(takePaymentReturnContext()).toBe(null);
   });
 
   it("does not store a context before gateway selection", () => {
@@ -131,9 +126,8 @@ describe("payment utilities", () => {
         payment_requires_internet: null,
       },
       {},
-      "default",
     );
-    expect(readPaymentReturnContext("default")).toBeNull();
+    expect(takePaymentReturnContext()).toBe(null);
   });
 
   it("routes an unselected gateway-aware payment to the gateway page", () => {
@@ -185,5 +179,130 @@ describe("payment utilities", () => {
     expect(
       getPaymentRoute("default", {}, {payment_requires_internet: true}),
     ).toBe("/default/status");
+  });
+
+  it("does not route a blocked payment to its cached URL", () => {
+    expect(
+      getPaymentRoute(
+        "default",
+        {payment_url: "https://payments.example/pay", payment_blocked: true},
+        {},
+      ),
+    ).toBe("/default/status");
+  });
+
+  it("does not route an exhausted payment to its cached URL", () => {
+    expect(
+      getPaymentRoute(
+        "default",
+        {
+          payment_url: "https://payments.example/pay",
+          remaining_payment_attempts: 0,
+        },
+        {},
+      ),
+    ).toBe("/default/status");
+  });
+
+  it("stores the original purchase identity for a gateway return", () => {
+    storePaymentReturnContext(
+      {
+        username: "customer",
+        order_id: "order-1",
+        payment_id: "payment-1",
+        in_upgrade: true,
+        payment_requires_internet: true,
+      },
+      {},
+      "default",
+    );
+    expect(takePaymentReturnContext("default")).toEqual({
+      username: "customer",
+      orgSlug: "default",
+      orderId: "order-1",
+      paymentId: "payment-1",
+      inUpgrade: true,
+      paymentRequiresInternet: true,
+    });
+  });
+
+  it("stores the payment identity when an older server omits the order ID", () => {
+    storePaymentReturnContext(
+      {
+        username: "customer",
+        payment_id: "payment-1",
+        payment_requires_internet: false,
+      },
+      {},
+      "default",
+    );
+    expect(takePaymentReturnContext("default")).toEqual(
+      expect.objectContaining({
+        username: "customer",
+        orgSlug: "default",
+        paymentId: "payment-1",
+      }),
+    );
+  });
+
+  it("keeps payment return contexts isolated by organization", () => {
+    storePaymentReturnContext(
+      {
+        username: "customer",
+        payment_id: "payment-1",
+        payment_requires_internet: false,
+      },
+      {},
+      "org-one",
+    );
+    storePaymentReturnContext(
+      {
+        username: "customer",
+        payment_id: "payment-2",
+        payment_requires_internet: true,
+      },
+      {},
+      "org-two",
+    );
+
+    expect(readPaymentReturnContext("org-one").paymentId).toBe("payment-1");
+    expect(readPaymentReturnContext("org-two").paymentId).toBe("payment-2");
+    expect(readPaymentReturnContext("org-three")).toBeNull();
+  });
+
+  it("restores only the token-free payment context after credentials are cleared", () => {
+    const contextUser = {
+      username: "customer",
+      order_id: "order-1",
+      payment_id: "payment-1",
+      in_upgrade: true,
+      payment_requires_internet: false,
+    };
+    storePaymentReturnContext(contextUser, {}, "default");
+    const context = takePaymentReturnContext("default");
+    context.auth_token = "expired-secret-token";
+
+    restorePaymentReturnContext(context, "default");
+
+    expect(readPaymentReturnContext("default")).toEqual({
+      orgSlug: "default",
+      username: "customer",
+      orderId: "order-1",
+      paymentId: "payment-1",
+      inUpgrade: true,
+      paymentRequiresInternet: false,
+    });
+    expect(
+      sessionStorage.getItem("default_payment_return_context"),
+    ).not.toContain("expired-secret-token");
+  });
+
+  it("uses only an allowlisted same-organization payment continuation", () => {
+    expect(getPaymentLoginUrl("default", "success")).toBe(
+      "/default/login?next=%2Fdefault%2Fpayment%2Fsuccess",
+    );
+    expect(getPaymentLoginUrl("default", "//evil.example")).toBe(
+      "/default/login?next=%2Fdefault%2Fpayment%2Fprocessing",
+    );
   });
 });

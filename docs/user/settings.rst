@@ -577,5 +577,12 @@ Subscriptions** module (`get in touch with commercial support
 <https://openwisp.org/support.html>`__ for more information).
 
 Once the module mentioned above is installed and configured, in order to
-enable this feature, just create a new organization with the ``yarn run
-add-org`` command and answer ``yes`` to the following question:
+enable this feature, create a new organization with ``yarn run add-org``
+and enable subscriptions when prompted.
+
+Payment attempts and restrictions are controlled by OpenWISP
+Subscriptions. When the server provides an attempt count, the payment page
+shows how many attempts remain for the current purchase. A warning may
+also explain that repeated unsuccessful payments can restrict payments or
+disable the account. Contact the service operator if payment recovery is
+unavailable.

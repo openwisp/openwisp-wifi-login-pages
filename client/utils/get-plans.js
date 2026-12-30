@@ -10,6 +10,7 @@ const getPlans = async (
   language,
   successCallback,
   failureCallback,
+  isCurrent,
 ) => {
   const plansUrl = plansApiUrl.replace("{orgSlug}", orgSlug);
   axios({
@@ -21,8 +22,16 @@ const getPlans = async (
     url: plansUrl,
     data: {},
   })
-    .then((response) => successCallback(response.data))
+    .then((response) => {
+      if (isCurrent && !isCurrent()) {
+        return;
+      }
+      successCallback(response.data);
+    })
     .catch((error) => {
+      if (isCurrent && !isCurrent()) {
+        return;
+      }
       toast.error(t`ERR_OCCUR`);
       logError(error, "Error while fetching plans");
       if (typeof failureCallback === "function") {

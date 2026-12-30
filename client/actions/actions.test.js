@@ -29,8 +29,8 @@ import {
 } from "../utils/storage";
 import {resolveStoredValue} from "../utils/synced-storage";
 import {
-  readPaymentReturnContext,
   storePaymentReturnContext,
+  takePaymentReturnContext,
 } from "../utils/payment";
 
 jest.mock("../utils/get-config");
@@ -228,7 +228,7 @@ describe("actions testing", () => {
     );
     logout(cookies, "default", true);
     expect(readContinuation("default")).toBeNull();
-    expect(readPaymentReturnContext("default")).toBeNull();
+    expect(takePaymentReturnContext("default")).toBeNull();
   });
 
   it.each([false, true])(

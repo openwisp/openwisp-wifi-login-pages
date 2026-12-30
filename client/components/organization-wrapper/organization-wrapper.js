@@ -375,7 +375,10 @@ export default class OrganizationWrapper extends React.Component {
                       }
                       return (
                         <Suspense fallback={<Loader />}>
-                          <CompleteSignup navigate={navigate} />
+                          <CompleteSignup
+                            cookies={cookies}
+                            navigate={navigate}
+                          />
                         </Suspense>
                       );
                     })()}

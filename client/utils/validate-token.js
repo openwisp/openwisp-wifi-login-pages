@@ -6,7 +6,39 @@ import {validateApiUrl, mainToastId} from "../constants";
 import handleSession from "./session";
 import logError from "./log-error";
 import handleLogout from "./handle-logout";
+import getErrorText from "./get-error-text";
 import getLanguageHeaders from "./get-language-headers";
+import {initialState} from "../reducers/organization";
+import {readPaymentReturnContext, restorePaymentReturnContext} from "./payment";
+import {sessionStorage} from "./storage";
+
+export const handlePaymentStatusUnauthorized = (
+  cookies,
+  orgSlug,
+  logout,
+  setUserData,
+) => {
+  const returnContext = readPaymentReturnContext(orgSlug);
+  logout(cookies, orgSlug);
+  restorePaymentReturnContext(returnContext, orgSlug);
+  setUserData(initialState.userData);
+};
+
+export const handlePaymentAbuseDeactivated = (
+  data,
+  cookies,
+  orgSlug,
+  logout,
+  setUserData,
+) => {
+  const detail =
+    data.detail ||
+    t`Your account has been deactivated after repeated unsuccessful payments.`;
+  toast.error(`${detail} ${t`Contact support to restore your account.`}`, {
+    toastId: mainToastId,
+  });
+  handlePaymentStatusUnauthorized(cookies, orgSlug, logout, setUserData);
+};
 
 const validateToken = async (
   cookies,
@@ -15,11 +47,17 @@ const validateToken = async (
   userData,
   logout,
   language,
-  isCurrent = () => true,
+  isCurrent,
+  getCurrentUserData,
+  updateCurrentUserData,
 ) => {
+  const isContextCurrent = isCurrent || (() => true);
+  const getCurrentUser = getCurrentUserData || (() => userData);
   const url = validateApiUrl(orgSlug);
-  // get auth token from redux state, otherwise try getting it from cookies
-  const authToken = userData.auth_token || cookies.get(`${orgSlug}_auth_token`);
+  const authToken =
+    sessionStorage.getItem(`${orgSlug}_auth_token`) ||
+    userData.auth_token ||
+    cookies.get(`${orgSlug}_auth_token`);
   const {token, session} = handleSession(orgSlug, authToken, cookies);
   // calling validate token API only if userData.radius_user_token is undefined
   // or payment_url of user is undefined
@@ -46,8 +84,8 @@ const validateToken = async (
           session,
         }),
       });
-      // A delayed validation must not log out or update a newer session.
-      if (!isCurrent()) {
+      // A delayed refresh must not affect a newer organization or user session.
+      if (!isContextCurrent()) {
         return false;
       }
       if (response.data.response_code !== "AUTH_TOKEN_VALIDATION_SUCCESSFUL") {
@@ -58,16 +96,83 @@ const validateToken = async (
         );
         return false;
       }
-      setUserData(response.data);
+      if (setUserData(response.data) === null) {
+        return false;
+      }
       return true;
     } catch (error) {
-      if (!isCurrent()) {
+      if (!isContextCurrent()) {
+        return false;
+      }
+      if (error.response?.status === 401) {
+        const currentUserData = getCurrentUser() || {};
+        const sessionToken = sessionStorage.getItem(`${orgSlug}_auth_token`);
+        const currentToken =
+          sessionToken ||
+          currentUserData.auth_token ||
+          cookies.get(`${orgSlug}_auth_token`);
+        // A late 401 for a replaced token must not log out its current owner.
+        if (currentToken !== token) {
+          return false;
+        }
+      }
+      if (error.response?.data?.code === "payment_abuse_deactivated") {
+        handlePaymentAbuseDeactivated(
+          error.response.data,
+          cookies,
+          orgSlug,
+          logout,
+          setUserData,
+        );
         return false;
       }
       if (error.response && error.response.status === 403) {
-        toast.error(error.response.data.detail, {
+        const {data} = error.response;
+        if (
+          data.code === "payment_blocked" &&
+          userData.is_verified &&
+          updateCurrentUserData
+        ) {
+          const updatedUserData = updateCurrentUserData((currentUserData) => ({
+            ...currentUserData,
+            ...data,
+            payment_blocked: true,
+            payment_url: null,
+            proceedToPayment: false,
+          }));
+          if (!updatedUserData) {
+            return false;
+          }
+          toast.error(getErrorText(error, t`ERR_OCCUR`), {
+            toastId: mainToastId,
+          });
+          return true;
+        }
+        toast.error(getErrorText(error, t`ERR_OCCUR`), {
           toastId: mainToastId,
         });
+        if (data.code === "payment_blocked" && userData.is_verified) {
+          setUserData({
+            ...userData,
+            ...data,
+            payment_blocked: true,
+            payment_url: null,
+            proceedToPayment: false,
+          });
+          return true;
+        }
+        if (
+          [
+            "registration_payment_limit",
+            "registration_order_limit",
+            "registration_payment_unavailable",
+            "payment_blocked",
+          ].includes(data.code)
+        ) {
+          logout(cookies, orgSlug);
+          setUserData(initialState.userData);
+          return false;
+        }
         // Instead of redirecting to status page, it will logout the user.
         handleLogout(
           logout,

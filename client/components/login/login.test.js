@@ -273,6 +273,31 @@ describe("<Login /> next continuation", () => {
       expect(readContinuation("default")).toBeNull();
     });
 
+    it("shows a warning on the draft before continuing an internet payment", () => {
+      const props = authenticatePaymentProcess(
+        {payment_requires_internet: true},
+        {payment_warning: "global_deactivation"},
+      );
+      expect(props.navigate).toHaveBeenLastCalledWith("/default/payment/draft");
+      expect(readContinuation("default")).toBeNull();
+      expect(localStorage.getItem("default_proceedToPayment")).toBeNull();
+    });
+
+    it("does not continue to a blocked payment", () => {
+      const props = authenticatePaymentProcess(
+        {payment_requires_internet: true},
+        {payment_blocked: true, remaining_payment_attempts: 2},
+      );
+      expect(props.navigate).toHaveBeenLastCalledWith("/default/status");
+      expect(readContinuation("default")).toBeNull();
+      expect(props.setUserData).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          proceedToPayment: false,
+          payment_blocked: true,
+        }),
+      );
+    });
+
     it.each([
       [false, "/default/payment/process"],
       [null, "/default/payment/gateway"],

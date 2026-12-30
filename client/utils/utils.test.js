@@ -193,6 +193,10 @@ describe("tick tests", () => {
   });
 });
 describe("Validate Token tests", () => {
+  beforeEach(() => {
+    sessionStorage.removeItem("default_auth_token");
+  });
+
   afterEach(() => {
     jest.clearAllMocks();
     jest.resetAllMocks();
@@ -253,6 +257,36 @@ describe("Validate Token tests", () => {
     expect(setUserData.mock.calls.length).toBe(1);
     expect(result).toBe(true);
     expect(logout.mock.calls.length).toBe(0);
+  });
+
+  it("does not update a newer session after token validation finishes", async () => {
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        response_code: "AUTH_TOKEN_VALIDATION_SUCCESSFUL",
+        username: "tester",
+        radius_user_token: "fresh-radius-token",
+      },
+    });
+    const {orgSlug, cookies, setUserData, userData, logout, language} =
+      getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+    const isCurrent = jest.fn(() => false);
+
+    const result = await validateToken(
+      cookies,
+      orgSlug,
+      setUserData,
+      {...userData, radius_user_token: undefined},
+      logout,
+      language,
+      isCurrent,
+    );
+
+    expect(result).toBe(false);
+    expect(isCurrent).toHaveBeenCalled();
+    expect(setUserData).not.toHaveBeenCalled();
+    expect(logout).not.toHaveBeenCalled();
   });
   it("should return true without calling api if radius token is present", async () => {
     const {orgSlug, cookies, setUserData, userData, logout, language} =
@@ -446,6 +480,7 @@ describe("Validate Token tests", () => {
     const errorMethod = jest.spyOn(dependency.toast, "error");
     const {orgSlug, cookies, setUserData, userData, logout, language} =
       getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
     const result = await validateToken(
       cookies,
       orgSlug,
@@ -453,6 +488,8 @@ describe("Validate Token tests", () => {
       userData,
       logout,
       language,
+      () => true,
+      () => userData,
     );
     expect(result).toEqual(false);
     expect(errorMethod).toHaveBeenCalledWith("Error occurred!");
@@ -463,6 +500,47 @@ describe("Validate Token tests", () => {
     expect(consoleLog).toHaveBeenCalledWith(response);
     expect(setUserData.mock.calls.pop()).toEqual([initialState.userData]);
   });
+
+  it("does not log out a purchase after its authentication token rotates", async () => {
+    const {orgSlug, cookies, setUserData, userData, logout, language} =
+      getArgs();
+    const requestUserData = {
+      ...userData,
+      auth_token: "expired-auth-token",
+      radius_user_token: undefined,
+      username: "same-buyer",
+      order_id: "same-order",
+      payment_id: "same-payment",
+    };
+    const currentUserData = {
+      ...requestUserData,
+      auth_token: "refreshed-auth-token",
+    };
+    cookies.set(`${orgSlug}_auth_token`, requestUserData.auth_token);
+    sessionStorage.removeItem(`${orgSlug}_auth_token`);
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 401,
+        data: {detail: "Authentication failed."},
+      },
+    });
+
+    const result = await validateToken(
+      cookies,
+      orgSlug,
+      setUserData,
+      requestUserData,
+      logout,
+      language,
+      () => true,
+      () => currentUserData,
+    );
+
+    expect(result).toBe(false);
+    expect(logout).not.toHaveBeenCalled();
+    expect(setUserData).not.toHaveBeenCalled();
+  });
+
   it("should show error if user is locked out", async () => {
     const responseError = {
       response: {
@@ -497,26 +575,172 @@ describe("Validate Token tests", () => {
     expect(setUserData.mock.calls.pop()).toEqual([initialState.userData]);
   });
 
-  it("does not log out or notify the user for a stale forbidden response", async () => {
-    const {orgSlug, cookies, setUserData, userData, logout, language} =
-      getArgs();
-    cookies.set(`${orgSlug}_auth_token`, "token");
-    const errorToast = jest.spyOn(dependency.toast, "error");
+  it("shows registration retry guidance without a logout success toast", async () => {
+    const detail = "Please try registration again later.";
     axios.mockRejectedValueOnce({
-      response: {status: 403, data: {detail: "Account locked"}},
+      response: {
+        status: 403,
+        data: {code: "registration_payment_limit", detail},
+      },
     });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const successToast = jest.spyOn(dependency.toast, "success");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+    expect(
+      await validateToken(cookies, orgSlug, setUserData, userData, logout),
+    ).toBe(false);
+    expect(errorToast).toHaveBeenCalledWith(detail, {toastId: "main_toast_id"});
+    expect(successToast).not.toHaveBeenCalled();
+    expect(logout).toHaveBeenCalledWith(cookies, orgSlug);
+    expect(setUserData).toHaveBeenCalledWith(initialState.userData);
+  });
+
+  it("shows unavailable registration recovery guidance without an inactive-account logout", async () => {
+    const detail = "Payment recovery is unavailable. Please contact support.";
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {code: "registration_payment_unavailable", detail},
+      },
+    });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const successToast = jest.spyOn(dependency.toast, "success");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+    expect(
+      await validateToken(cookies, orgSlug, setUserData, userData, logout),
+    ).toBe(false);
+    expect(errorToast).toHaveBeenCalledWith(detail, {toastId: "main_toast_id"});
+    expect(successToast).not.toHaveBeenCalled();
+    expect(logout).toHaveBeenCalledWith(cookies, orgSlug);
+    expect(setUserData).toHaveBeenCalledWith(initialState.userData);
+  });
+
+  it("does not reveal organization-specific payment restriction details", async () => {
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {
+          code: "payment_blocked",
+          detail: "Payments are blocked in this organization.",
+        },
+      },
+    });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+
     await validateToken(
       cookies,
       orgSlug,
       setUserData,
-      userData,
+      {...userData, is_verified: true},
       logout,
-      language,
-      () => false,
+    );
+
+    expect(errorToast).toHaveBeenCalledWith(
+      "Payments are temporarily unavailable. Please try again later.",
+      {toastId: "main_toast_id"},
     );
     expect(logout).not.toHaveBeenCalled();
-    expect(setUserData).not.toHaveBeenCalled();
-    expect(errorToast).not.toHaveBeenCalled();
+  });
+
+  it("shows the localized local time for a known payment retry time", async () => {
+    const detail = "Please try registration again later.";
+    const retryAt = "2032-09-15T13:45:00Z";
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {code: "registration_payment_limit", detail, retry_at: retryAt},
+      },
+    });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+
+    await validateToken(cookies, orgSlug, setUserData, userData, logout);
+
+    const localRetryTime = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(retryAt));
+    expect(errorToast).toHaveBeenCalledWith(
+      `${detail} You can try again after ${localRetryTime}.`,
+      {toastId: "main_toast_id"},
+    );
+  });
+
+  it("gives support guidance when the payment retry time is unknown", async () => {
+    const detail = "Please try registration again later.";
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {code: "registration_payment_limit", detail, retry_at: null},
+      },
+    });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+
+    await validateToken(cookies, orgSlug, setUserData, userData, logout);
+
+    expect(errorToast).toHaveBeenCalledWith(
+      `${detail} Please try again later. If you still cannot recover your purchase, contact support.`,
+      {toastId: "main_toast_id"},
+    );
+  });
+
+  it("clears stale credentials and shows support guidance after abuse deactivation", async () => {
+    const detail =
+      "Your account was deactivated after repeated failed payments.";
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {code: "payment_abuse_deactivated", detail},
+      },
+    });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const successToast = jest.spyOn(dependency.toast, "success");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+
+    expect(
+      await validateToken(cookies, orgSlug, setUserData, userData, logout),
+    ).toBe(false);
+
+    expect(errorToast).toHaveBeenCalledWith(
+      `${detail} Contact support to restore your account.`,
+      {toastId: "main_toast_id"},
+    );
+    expect(successToast).not.toHaveBeenCalled();
+    expect(logout).toHaveBeenCalledWith(cookies, orgSlug);
+    expect(setUserData).toHaveBeenCalledWith(initialState.userData);
+  });
+
+  it("shows deactivation guidance when token validation returns 401", async () => {
+    const detail =
+      "Your account was deactivated after repeated failed payments.";
+    axios.mockRejectedValueOnce({
+      response: {
+        status: 401,
+        data: {code: "payment_abuse_deactivated", detail},
+      },
+    });
+    const errorToast = jest.spyOn(dependency.toast, "error");
+    const {orgSlug, cookies, setUserData, userData, logout} = getArgs();
+    cookies.set(`${orgSlug}_auth_token`, "token");
+
+    expect(
+      await validateToken(cookies, orgSlug, setUserData, userData, logout),
+    ).toBe(false);
+
+    expect(errorToast).toHaveBeenCalledWith(
+      `${detail} Contact support to restore your account.`,
+      {toastId: "main_toast_id"},
+    );
+    expect(logout).toHaveBeenCalledWith(cookies, orgSlug);
+    expect(setUserData).toHaveBeenCalledWith(initialState.userData);
   });
 });
 describe("password-toggle tests", () => {
@@ -984,7 +1208,7 @@ describe("getPaymentStatusRedirectUrl tests", () => {
     setUserData: jest.fn(),
     userData: {payment_url: "http://localhost:1234"},
   });
-  it("should return draft URL if payment status is waiting", async () => {
+  it("offers a status recheck rather than a retry while payment is waiting", async () => {
     const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
     axios.mockImplementationOnce(() =>
       Promise.resolve({
@@ -1002,8 +1226,107 @@ describe("getPaymentStatusRedirectUrl tests", () => {
       setUserData,
       userData,
     );
-    expect(result).toBe(`/${orgSlug}/payment/draft`);
+    expect(result).toBe(`/${orgSlug}/payment/processing`);
+    expect(setUserData).not.toHaveBeenCalled();
   });
+  it("should return processing URL while the payment is being fulfilled", async () => {
+    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: {status: "processing"},
+    });
+
+    const result = await getPaymentStatusRedirectUrl(
+      orgSlug,
+      paymentId,
+      tokenInfo,
+      setUserData,
+      userData,
+    );
+
+    expect(result).toBe(`/${orgSlug}/payment/processing`);
+    expect(setUserData).not.toHaveBeenCalled();
+  });
+
+  it("treats a successful reconciliation response as a terminal receipt", async () => {
+    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
+    axios.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        status: "success",
+        payment_id: paymentId,
+        reconciliation_required: true,
+      },
+    });
+
+    const result = await getPaymentStatusRedirectUrl(
+      orgSlug,
+      paymentId,
+      tokenInfo,
+      setUserData,
+      userData,
+    );
+
+    expect(result).toBe(`/${orgSlug}/payment/success`);
+    expect(setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_outcome: {
+          status: "success",
+          payment_id: paymentId,
+          reconciliation_required: true,
+        },
+        payment_url: null,
+      }),
+    );
+  });
+
+  it("preserves deactivation errors from payment-status lookup", async () => {
+    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
+    const error = {
+      response: {
+        status: 401,
+        data: {
+          code: "payment_abuse_deactivated",
+          detail: "Your account was deactivated.",
+        },
+      },
+    };
+    axios.mockRejectedValueOnce(error);
+
+    await expect(
+      getPaymentStatusRedirectUrl(
+        orgSlug,
+        paymentId,
+        tokenInfo,
+        setUserData,
+        userData,
+      ),
+    ).rejects.toBe(error);
+    expect(setUserData).not.toHaveBeenCalled();
+  });
+
+  it("preserves a generic 401 for sign-in recovery", async () => {
+    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
+    const error = {
+      response: {
+        status: 401,
+        data: {detail: "Authentication credentials were not provided."},
+      },
+    };
+    axios.mockRejectedValueOnce(error);
+
+    await expect(
+      getPaymentStatusRedirectUrl(
+        orgSlug,
+        paymentId,
+        tokenInfo,
+        setUserData,
+        userData,
+      ),
+    ).rejects.toBe(error);
+    expect(setUserData).not.toHaveBeenCalled();
+  });
+
   it("should return success URL if payment status is success", async () => {
     const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
     const infoToast = jest.spyOn(dependency.toast, "info");
@@ -1027,7 +1350,11 @@ describe("getPaymentStatusRedirectUrl tests", () => {
     expect(result).toBe(`/${orgSlug}/payment/success`);
     expect(setUserData).toHaveBeenCalledTimes(1);
     expect(setUserData).toHaveBeenCalledWith({
-      is_verified: true,
+      payment_outcome: {
+        status: "success",
+        message: "Payment succeeded",
+        payment_id: paymentId,
+      },
       payment_url: null,
       radius_user_token: undefined,
     });
@@ -1056,7 +1383,14 @@ describe("getPaymentStatusRedirectUrl tests", () => {
     );
     expect(result).toBe(`/${orgSlug}/payment/failed`);
     expect(setUserData).toHaveBeenCalledTimes(1);
-    expect(setUserData).toHaveBeenCalledWith({payment_url: null});
+    expect(setUserData).toHaveBeenCalledWith({
+      payment_url: null,
+      payment_outcome: {
+        status: "failed",
+        message: "Payment failed",
+        payment_id: paymentId,
+      },
+    });
     expect(errorToast).toHaveBeenCalledTimes(1);
     expect(errorToast).toHaveBeenCalledWith("Payment failed");
   });
@@ -1080,9 +1414,16 @@ describe("getPaymentStatusRedirectUrl tests", () => {
       userData,
     );
     expect(result).toBe(`/${orgSlug}/payment/cancelled`);
-    expect(setUserData).not.toHaveBeenCalled();
+    expect(setUserData).toHaveBeenCalledWith({
+      payment_url: null,
+      payment_outcome: {
+        status: "failed",
+        reason: "cancelled",
+        payment_id: paymentId,
+      },
+    });
   });
-  it("should log error if request fails", async () => {
+  it("keeps the payment outcome uncertain when the status request fails", async () => {
     const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
     const consoleLog = jest.spyOn(global.console, "log").mockImplementation();
     const errorMethod = jest.spyOn(dependency.toast, "error");
@@ -1097,13 +1438,14 @@ describe("getPaymentStatusRedirectUrl tests", () => {
       setUserData,
       userData,
     );
-    expect(result).toBe("/default/payment/failed");
+    expect(result).toBe("/default/payment/processing");
+    expect(setUserData).not.toHaveBeenCalled();
     expect(errorMethod).toHaveBeenCalledTimes(1);
     expect(errorMethod).toHaveBeenCalledWith("Error occurred!");
     expect(consoleLog).toHaveBeenCalledTimes(1);
     expect(consoleLog).toHaveBeenCalledWith(response);
   });
-  it("should log error if payment object not found", async () => {
+  it("keeps the payment outcome uncertain when the status response is unavailable", async () => {
     const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
     const consoleLog = jest.spyOn(global.console, "log").mockImplementation();
     const errorMethod = jest.spyOn(dependency.toast, "error");
@@ -1118,49 +1460,12 @@ describe("getPaymentStatusRedirectUrl tests", () => {
       setUserData,
       userData,
     );
-    expect(result).toBe("/default/payment/failed");
+    expect(result).toBe("/default/payment/processing");
+    expect(setUserData).not.toHaveBeenCalled();
     expect(errorMethod).toHaveBeenCalledTimes(1);
     expect(errorMethod).toHaveBeenCalledWith("Error occurred!");
     expect(consoleLog).toHaveBeenCalledTimes(1);
     expect(consoleLog).toHaveBeenCalledWith(response);
-  });
-  it("opens the processing route without showing a toast while fulfillment is pending", async () => {
-    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
-    const infoToast = jest.spyOn(dependency.toast, "info");
-    axios.mockResolvedValueOnce({
-      status: 200,
-      data: {status: "processing", message: "Order processing"},
-    });
-    const result = await getPaymentStatusRedirectUrl(
-      orgSlug,
-      paymentId,
-      tokenInfo,
-      setUserData,
-      userData,
-    );
-    expect(result).toBe(`/${orgSlug}/payment/processing`);
-    expect(infoToast).not.toHaveBeenCalled();
-    expect(setUserData).not.toHaveBeenCalled();
-  });
-
-  it("does not show a message for a stale payment status response", async () => {
-    const {orgSlug, paymentId, tokenInfo, setUserData, userData} = getArgs();
-    const infoToast = jest.spyOn(dependency.toast, "info");
-    axios.mockResolvedValueOnce({
-      status: 200,
-      data: {status: "success", message: "Payment succeeded"},
-    });
-    const result = await getPaymentStatusRedirectUrl(
-      orgSlug,
-      paymentId,
-      tokenInfo,
-      setUserData,
-      userData,
-      () => false,
-    );
-    expect(result).toBeNull();
-    expect(infoToast).not.toHaveBeenCalled();
-    expect(setUserData).not.toHaveBeenCalled();
   });
 });
 describe("update-registration-method", () => {
@@ -1279,6 +1584,52 @@ describe("get-plans", () => {
 
     expect(errorToast).toHaveBeenCalledWith(t`ERR_OCCUR`);
     expect(consoleLog).toHaveBeenCalledWith(error);
+    expect(successCallback).not.toHaveBeenCalled();
+  });
+
+  it("ignores a stale successful plan response", async () => {
+    const successCallback = jest.fn();
+    const failureCallback = jest.fn();
+    const isCurrent = jest.fn(() => false);
+    axios.mockResolvedValueOnce({data: [{id: "stale-plan"}]});
+
+    await getPlans(
+      "default",
+      "en",
+      successCallback,
+      failureCallback,
+      isCurrent,
+    );
+    await Promise.resolve();
+
+    expect(isCurrent).toHaveBeenCalled();
+    expect(successCallback).not.toHaveBeenCalled();
+    expect(failureCallback).not.toHaveBeenCalled();
+  });
+
+  it("suppresses toast and logging for a stale plan request error", async () => {
+    const successCallback = jest.fn();
+    const failureCallback = jest.fn();
+    const isCurrent = jest.fn(() => false);
+    const consoleLog = jest.spyOn(global.console, "log").mockImplementation();
+    const errorToast = jest
+      .spyOn(dependency.toast, "error")
+      .mockImplementation(() => {});
+    axios.mockRejectedValueOnce(new Error("stale network error"));
+
+    await getPlans(
+      "default",
+      "en",
+      successCallback,
+      failureCallback,
+      isCurrent,
+    );
+    await Promise.resolve();
+
+    expect(isCurrent).toHaveBeenCalled();
+    expect(errorToast).not.toHaveBeenCalled();
+    expect(consoleLog).not.toHaveBeenCalled();
+    expect(failureCallback).not.toHaveBeenCalled();
     expect(successCallback).not.toHaveBeenCalled();
   });
 });

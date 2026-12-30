@@ -127,4 +127,19 @@ describe("user-cancel-upgrade-plan-controller", () => {
       response_code: "INTERNAL_SERVER_ERROR",
     });
   });
+
+  it("forwards the targeted order when cancelling an upgrade", async () => {
+    axios.mockResolvedValueOnce({status: 200, data: {}});
+    await userCancelUpgradePlan(
+      {
+        params: {organization: "default"},
+        headers: {authorization: "Bearer test-token"},
+        body: {order_id: "order-1"},
+      },
+      createResponse(),
+    );
+    expect(axios).toHaveBeenCalledWith(
+      expect.objectContaining({data: {order_id: "order-1"}}),
+    );
+  });
 });

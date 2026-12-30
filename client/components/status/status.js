@@ -393,11 +393,19 @@ export default class Status extends React.Component {
       cookies,
     } = this.props;
     const {setLoading} = this.context;
+    const paymentUnavailable =
+      userData.payment_blocked || userData.remaining_payment_attempts === 0;
+    if (paymentUnavailable && userData.proceedToPayment) {
+      clearStoredValue(`${orgSlug}_proceedToPayment`, cookies);
+      clearContinuation();
+      setUserData({...userData, proceedToPayment: false});
+    }
     // if the user needs bank card verification,
     // redirect to payment page and stop here
     if (
-      needsVerify("bank_card", userData, settings) ||
-      (userData.in_upgrade && userData.payment_url)
+      !paymentUnavailable &&
+      (needsVerify("bank_card", userData, settings) ||
+        (userData.in_upgrade && userData.payment_url))
     ) {
       // avoid redirect loop from proceed to payment
       if (requiresInternet(userData, settings) && userData.proceedToPayment) {
@@ -1736,6 +1744,9 @@ export default class Status extends React.Component {
           content={<p className="message">{t`LOGOUT_MODAL_CONTENT`}</p>}
         />
         <div className="container content flex-wrapper" id="status">
+          {userData.payment_blocked && (
+            <div className="row">{t`Payments are temporarily unavailable. Please try again later.`}</div>
+          )}
           {settings.subscriptions && upgradePlans.length > 0 && (
             <InfoModal
               id="upgrade-plan-modal"

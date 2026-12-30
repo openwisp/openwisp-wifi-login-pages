@@ -1,30 +1,27 @@
 import axios from "axios";
 
 import {paymentGatewayUrl} from "../constants";
+import routes from "../constants/routes";
 import getLanguageHeaders from "./get-language-headers";
 import {sessionStorage} from "./storage";
 
 const paymentReturnContextKey = (orgSlug) =>
-  `${orgSlug}_payment_return_context`;
-let confirmedReturn = null;
+  orgSlug ? `${orgSlug}_payment_return_context` : "ow_payment_return_context";
 
-// Keep iframe confirmation in memory only. A reload must recheck the backend.
-export const confirmPaymentReturn = (orgSlug, paymentId) => {
-  confirmedReturn = {orgSlug, paymentId};
-};
-
-export const takeConfirmedPaymentReturn = (orgSlug, paymentId) => {
-  if (
-    !confirmedReturn ||
-    confirmedReturn.orgSlug !== orgSlug ||
-    confirmedReturn.paymentId !== paymentId
-  ) {
-    return false;
+export const isSamePaymentReturnContext = (expected, current) => {
+  if (!expected || !current) {
+    return !expected && !current;
   }
-  confirmedReturn = null;
-  return true;
+  return (
+    current.orgSlug === expected.orgSlug &&
+    current.username === expected.username &&
+    current.orderId === expected.orderId &&
+    current.paymentId === expected.paymentId &&
+    current.inUpgrade === expected.inUpgrade &&
+    current.paymentRequiresInternet === expected.paymentRequiresInternet &&
+    current.deviceMac === expected.deviceMac
+  );
 };
-
 // Whether the backend reported if the selected payment gateway needs
 // internet access (older backends do not send this metadata).
 export const hasPaymentRequirement = (userData) =>
@@ -105,7 +102,13 @@ export const storePaymentReturnContext = (
     JSON.stringify({
       inUpgrade: Boolean(userData.in_upgrade),
       paymentRequiresInternet,
-      ...(userData.payment_id && {paymentId: userData.payment_id}),
+      ...(orgSlug &&
+        userData.payment_id && {
+          orgSlug,
+          username: userData.username,
+          orderId: userData.order_id,
+          paymentId: userData.payment_id,
+        }),
       ...(deviceMac && {deviceMac}),
     }),
   );
@@ -115,31 +118,66 @@ export const paymentReconnectMacKey = (orgSlug) =>
   `${orgSlug}_paymentReconnectMac`;
 
 export const clearPaymentReturnContext = (orgSlug) => {
-  if (confirmedReturn && confirmedReturn.orgSlug === orgSlug) {
-    confirmedReturn = null;
-  }
   sessionStorage.removeItem(paymentReturnContextKey(orgSlug));
 };
 
 export const readPaymentReturnContext = (orgSlug) => {
-  const stored = sessionStorage.getItem(paymentReturnContextKey(orgSlug));
-  if (!stored) {
-    return null;
-  }
+  const key = paymentReturnContextKey(orgSlug);
   try {
-    const context = JSON.parse(stored);
+    const context = JSON.parse(sessionStorage.getItem(key) || "null");
     if (
       context &&
       typeof context.inUpgrade === "boolean" &&
-      typeof context.paymentRequiresInternet === "boolean"
+      typeof context.paymentRequiresInternet === "boolean" &&
+      (!orgSlug || !context.orgSlug || context.orgSlug === orgSlug)
     ) {
       return context;
     }
   } catch {
-    // Discard malformed storage just like an incomplete return.
+    // Malformed session data cannot safely identify a payment return.
   }
   clearPaymentReturnContext(orgSlug);
   return null;
+};
+
+export const takePaymentReturnContext = (orgSlug) => {
+  const context = readPaymentReturnContext(orgSlug);
+  clearPaymentReturnContext(orgSlug);
+  return context;
+};
+
+export const restorePaymentReturnContext = (context, orgSlug) => {
+  if (
+    !context ||
+    !orgSlug ||
+    (context.orgSlug && context.orgSlug !== orgSlug) ||
+    typeof context.inUpgrade !== "boolean" ||
+    typeof context.paymentRequiresInternet !== "boolean"
+  ) {
+    return;
+  }
+  const {username, orderId, paymentId, deviceMac} = context;
+  // Logout clears storage, so restore only the token-free return fields.
+  sessionStorage.setItem(
+    paymentReturnContextKey(orgSlug),
+    JSON.stringify({
+      orgSlug,
+      inUpgrade: context.inUpgrade,
+      paymentRequiresInternet: context.paymentRequiresInternet,
+      ...(username && {username}),
+      ...(orderId && {orderId}),
+      ...(paymentId && {paymentId}),
+      ...(deviceMac && {deviceMac}),
+    }),
+  );
+};
+
+export const getPaymentLoginUrl = (orgSlug, status) => {
+  const safeStatus = routes.paymentStatus.statuses.includes(status)
+    ? status
+    : "processing";
+  const destination = `/${orgSlug}/payment/${safeStatus}`;
+  return `/${orgSlug}/login?next=${encodeURIComponent(destination)}`;
 };
 
 // Picks the page where a pending payment is continued:
@@ -152,7 +190,11 @@ export const readPaymentReturnContext = (orgSlug) => {
 // Older backends do not report the gateway metadata, in which case the
 // organization setting decides between the draft and process pages.
 export const getPaymentRoute = (orgSlug, userData, settings) => {
-  if (!hasPendingPayment(userData)) {
+  if (
+    userData.payment_blocked ||
+    userData.remaining_payment_attempts === 0 ||
+    !hasPendingPayment(userData)
+  ) {
     return `/${orgSlug}/status`;
   }
   const internetRequired = requiresInternet(userData, settings);
