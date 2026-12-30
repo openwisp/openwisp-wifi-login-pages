@@ -787,3 +787,15 @@ msgstr "Controla cuánto tiempo y datos has usado"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Los límites de uso se restablecen en"
+
+msgid "PAY_CONFIRM_PENDING"
+msgstr "No pudimos confirmar tu pago"
+
+msgid "PAY_CONFIRM_RETRY"
+msgstr "Espera un momento y vuelve a comprobarlo. Si ya se te ha cobrado, contacta con soporte antes de realizar otro pago."
+
+msgid "PAY_CHECK_STATUS_BTN"
+msgstr "Comprobar estado del pago"
+
+msgid "PAY_RECONNECT_MANUALLY"
+msgstr "Vuelve a conectarte a la red WiFi e inicia sesión en el portal cautivo para usar tu nuevo plan."

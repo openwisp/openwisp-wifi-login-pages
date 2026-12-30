@@ -17,6 +17,13 @@
   font-size: 0.95em;
   line-height: 1.8em;
 }
+#status .modal-container > div.message {
+  /* Keep the plan list below the shared mobile height limit. */
+  max-height: 70vh;
+  /* Move the scrollbar into the modal padding while keeping it off the cards. */
+  margin-inline-end: -0.5rem;
+  padding-inline-end: 1rem;
+}
 .modal-container .message h1 {
   text-align: center;
   font-size: 21px;

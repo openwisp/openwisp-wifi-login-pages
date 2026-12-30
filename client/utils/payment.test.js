@@ -2,11 +2,11 @@ import axios from "axios";
 import {
   getGateways,
   getPaymentRoute,
+  readPaymentReturnContext,
   requiresInternet,
   clearPaymentReturnContext,
   selectGateway,
   storePaymentReturnContext,
-  takePaymentReturnContext,
   usesPaymentIframe,
 } from "./payment";
 import {sessionStorage} from "./storage";
@@ -90,31 +90,39 @@ describe("payment utilities", () => {
     expect(usesPaymentIframe({payment_iframe: null}, {})).toBe(null);
   });
 
-  it("restores an external payment return context once", () => {
+  it("keeps the payment return context until it is cleared", () => {
     const userData = {
       in_upgrade: true,
       payment_requires_internet: false,
     };
-    storePaymentReturnContext(userData, {});
-    expect(takePaymentReturnContext()).toEqual({
+    storePaymentReturnContext(userData, {}, "default");
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
-    expect(takePaymentReturnContext()).toBe(null);
+    expect(readPaymentReturnContext("default")).not.toBeNull();
+    clearPaymentReturnContext("default");
+    expect(readPaymentReturnContext("default")).toBeNull();
   });
 
-  it("clears a pending payment return context", () => {
-    storePaymentReturnContext(
-      {in_upgrade: true, payment_requires_internet: false},
-      {},
+  it("keeps pending payment returns for two organizations independently", () => {
+    storePaymentReturnContext({payment_id: "first-payment"}, {}, "first");
+    expect(readPaymentReturnContext("second")).toBeNull();
+    storePaymentReturnContext({payment_id: "second-payment"}, {}, "second");
+
+    expect(readPaymentReturnContext("first")?.paymentId).toBe("first-payment");
+    expect(readPaymentReturnContext("second")?.paymentId).toBe(
+      "second-payment",
     );
-    clearPaymentReturnContext();
-    expect(takePaymentReturnContext()).toBe(null);
+    clearPaymentReturnContext("second");
+    expect(readPaymentReturnContext("first")?.paymentId).toBe("first-payment");
+    expect(readPaymentReturnContext("second")).toBeNull();
   });
 
   it("rejects malformed payment return contexts", () => {
-    sessionStorage.setItem("ow_payment_return_context", "not json");
-    expect(takePaymentReturnContext()).toBe(null);
+    sessionStorage.setItem("default_payment_return_context", "not json");
+    expect(readPaymentReturnContext("default")).toBeNull();
+    expect(sessionStorage.getItem("default_payment_return_context")).toBeNull();
   });
 
   it("does not store a context before gateway selection", () => {
@@ -123,8 +131,9 @@ describe("payment utilities", () => {
         payment_requires_internet: null,
       },
       {},
+      "default",
     );
-    expect(takePaymentReturnContext()).toBe(null);
+    expect(readPaymentReturnContext("default")).toBeNull();
   });
 
   it("routes an unselected gateway-aware payment to the gateway page", () => {

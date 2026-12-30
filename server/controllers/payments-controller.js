@@ -1,8 +1,9 @@
 import axios from "axios";
+import cookie from "cookie-signature";
 import merge from "deepmerge";
 import config from "../config.json";
 import defaultConfig from "../utils/default-config";
-import {logResponseError} from "../utils/logger";
+import Logger, {logResponseError} from "../utils/logger";
 import reverse from "../utils/openwisp-urls";
 import getSlug from "../utils/get-slug";
 
@@ -14,6 +15,20 @@ const payments = (req, res) => {
       // merge default config and custom config
       const conf = merge(defaultConfig, org);
       const {host} = conf;
+      const signedToken = req.cookies?.[`${reqOrg}_auth_token`];
+      let {authorization} = req.headers;
+      // Remember-me cookies are signed locally, but RADIUS expects the raw token.
+      if (signedToken && authorization === `Bearer ${signedToken}`) {
+        const token = cookie.unsign(signedToken, conf.secret_key);
+        if (!token) {
+          Logger.warn("Rejected invalid payment authentication cookie");
+          res.status(401).type("application/json").send({
+            response_code: "INVALID_AUTH_TOKEN",
+          });
+          return true;
+        }
+        authorization = `Bearer ${token}`;
+      }
       const paymentUrl = reverse("payment_status", getSlug(conf)).replace(
         "{paymentId}",
         reqPaymentId,
@@ -25,7 +40,7 @@ const payments = (req, res) => {
         headers: {
           "content-type": "application/x-www-form-urlencoded",
           "accept-language": req.headers["accept-language"],
-          Authorization: req.headers.authorization,
+          Authorization: authorization,
         },
         url: `${host}${paymentUrl}/`,
         timeout,

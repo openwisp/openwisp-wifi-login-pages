@@ -3,8 +3,14 @@ import {t} from "ttag";
 import {toast} from "react-toastify";
 import {paymentStatusUrl} from "../constants";
 import logError from "./log-error";
+import {confirmPaymentReturn} from "./payment";
 
-export const getPaymentStatus = async (orgSlug, paymentId, tokenInfo) => {
+export const getPaymentStatus = async (
+  orgSlug,
+  paymentId,
+  tokenInfo,
+  isCurrent = () => true,
+) => {
   const url = paymentStatusUrl(orgSlug, paymentId);
   const {tokenType, tokenValue} = tokenInfo;
   try {
@@ -17,7 +23,11 @@ export const getPaymentStatus = async (orgSlug, paymentId, tokenInfo) => {
       url,
     });
     if (response.status === 200) {
-      if (response.data.message) {
+      if (
+        isCurrent() &&
+        response.data.message &&
+        response.data.status !== "processing"
+      ) {
         if (response.data.status === "failed") {
           toast.error(response.data.message);
         } else {
@@ -40,19 +50,31 @@ const getPaymentStatusRedirectUrl = async (
   tokenInfo,
   setUserData,
   userData,
+  isCurrent = () => true,
 ) => {
-  const payment = await getPaymentStatus(orgSlug, paymentId, tokenInfo);
+  const payment = await getPaymentStatus(
+    orgSlug,
+    paymentId,
+    tokenInfo,
+    isCurrent,
+  );
+  if (!isCurrent()) {
+    return null;
+  }
   const {status: paymentStatus, reason} = payment || {};
   switch (paymentStatus) {
     case "waiting":
       return `/${orgSlug}/payment/draft`;
+    case "processing":
+      return `/${orgSlug}/payment/processing`;
     case "success":
+      // The return page can skip its status request only after fulfillment.
+      confirmPaymentReturn(orgSlug, paymentId);
       if (setUserData && userData) {
         setUserData({
           ...userData,
           is_verified: true,
           payment_url: null,
-          mustLogin: true,
           // For refreshing of radius_user_token which is required
           // when the user is upgrading from the status modal after
           // exhausting limits on their current plan.

@@ -779,3 +779,15 @@ msgstr "Spremljajte, koliko časa in podatkov ste porabili"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Omejitve porabe se ponastavijo čez"
+
+msgid "PAY_CONFIRM_PENDING"
+msgstr "Vašega plačila ni bilo mogoče potrditi"
+
+msgid "PAY_CONFIRM_RETRY"
+msgstr "Počakajte trenutek in znova preverite. Če vam je bil znesek že zaračunan, se pred ponovnim plačilom obrnite na podporo."
+
+msgid "PAY_CHECK_STATUS_BTN"
+msgstr "Preveri stanje plačila"
+
+msgid "PAY_RECONNECT_MANUALLY"
+msgstr "Znova se povežite z omrežjem WiFi in se prijavite prek portala, da začnete uporabljati novi paket."

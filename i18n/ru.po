@@ -787,3 +787,15 @@ msgstr "Отслеживайте, сколько времени и данных 
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Лимиты использования сбросятся через"
+
+msgid "PAY_CONFIRM_PENDING"
+msgstr "Не удалось подтвердить ваш платёж"
+
+msgid "PAY_CONFIRM_RETRY"
+msgstr "Подождите немного и проверьте ещё раз. Если деньги уже списаны, обратитесь в поддержку, прежде чем платить повторно."
+
+msgid "PAY_CHECK_STATUS_BTN"
+msgstr "Проверить статус платежа"
+
+msgid "PAY_RECONNECT_MANUALLY"
+msgstr "Подключитесь к WiFi заново и войдите через портал, чтобы воспользоваться новым тарифом."

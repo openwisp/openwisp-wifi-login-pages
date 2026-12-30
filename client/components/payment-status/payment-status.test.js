@@ -1,4 +1,5 @@
 /* eslint-disable prefer-promise-reject-errors */
+import axios from "axios";
 import {mount, shallow} from "enzyme";
 import React from "react";
 import {act} from "react-dom/test-utils";
@@ -18,16 +19,19 @@ import validateToken from "../../utils/validate-token";
 import loadTranslation from "../../utils/load-translation";
 import cancelUpgradePlan from "../../utils/cancel-upgrade-plan";
 import logError from "../../utils/log-error";
+import {getPaymentStatus} from "../../utils/get-payment-status";
 import {
   getGateways,
   selectGateway,
   clearPaymentReturnContext,
-  takePaymentReturnContext,
+  readPaymentReturnContext,
+  confirmPaymentReturn,
   storePaymentReturnContext,
 } from "../../utils/payment";
 import {clearCaptivePortalFlags} from "../../utils/synced-storage";
 import PaymentGateway from "../payment-gateway";
 import Status from "../status/status";
+import Contact from "../contact-box";
 
 jest.mock("axios");
 jest.mock("../../utils/get-config");
@@ -35,6 +39,7 @@ jest.mock("../../utils/validate-token");
 jest.mock("../../utils/load-translation");
 jest.mock("../../utils/cancel-upgrade-plan");
 jest.mock("../../utils/log-error");
+jest.mock("../../utils/get-payment-status");
 jest.mock("../../utils/payment", () => {
   const actual = jest.requireActual("../../utils/payment");
   return {
@@ -97,6 +102,17 @@ describe("Test <PaymentStatus /> cases", () => {
   let execCommand;
   const originalLog = console.log;
 
+  const confirmPayment = (data, settings, cookies, deviceMac) => {
+    cookies.set("default_auth_token", "test-token", {path: "/"});
+    storePaymentReturnContext(
+      {...data, payment_id: "payment-id"},
+      settings,
+      "default",
+      deviceMac,
+    );
+    getPaymentStatus.mockResolvedValue({status: "success"});
+  };
+
   beforeEach(() => {
     props = createTestProps();
     PaymentStatus.contextTypes = {
@@ -115,8 +131,11 @@ describe("Test <PaymentStatus /> cases", () => {
   });
 
   afterEach(() => {
-    clearPaymentReturnContext();
+    jest.useRealTimers();
+    clearPaymentReturnContext("default");
     clearCaptivePortalFlags("default", new Cookies());
+    new Cookies().remove("default_auth_token", {path: "/"});
+    window.sessionStorage.removeItem("default_auth_token");
     // Restore browser APIs so test-specific mocks do not leak to later tests.
     if (clipboardDescriptor) {
       Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
@@ -138,6 +157,7 @@ describe("Test <PaymentStatus /> cases", () => {
     storePaymentReturnContext(
       {in_upgrade: true, payment_requires_internet: false},
       {},
+      "default",
     );
     validateToken.mockReturnValue(true);
     wrapper = shallow(<PaymentStatus {...props} />, {
@@ -155,7 +175,7 @@ describe("Test <PaymentStatus /> cases", () => {
     ).toEqual("/default/payment/draft");
     expect(wrapper.find(".payment-status-row-4 .button").length).toEqual(1);
     expect(wrapper.find("Navigate").length).toEqual(0);
-    expect(takePaymentReturnContext()).toBe(null);
+    expect(readPaymentReturnContext("default")).toBeNull();
   });
 
   it("selects a gateway only after the user proceeds", async () => {
@@ -882,6 +902,7 @@ describe("Test <PaymentStatus /> cases", () => {
       userData: {...responseData, is_verified: true},
       params: {status: "success"},
     });
+    confirmPayment(props.userData, props.settings, props.cookies);
     validateToken.mockReturnValue(true);
     wrapper = shallow(<PaymentStatus {...props} />, {
       context: loadingContextValue,
@@ -904,6 +925,408 @@ describe("Test <PaymentStatus /> cases", () => {
     ]);
   });
 
+  it("does not reconnect when a success URL has no confirmed payment", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true},
+      params: {status: "success"},
+    });
+    validateToken.mockReturnValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).not.toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+  });
+
+  it("restarts an existing paid session after a confirmed offline upgrade with CoA", async () => {
+    props = createTestProps({
+      userData: {
+        ...responseData,
+        is_verified: true,
+        in_upgrade: true,
+        payment_id: "payment-id",
+        auth_token: "token",
+        payment_requires_internet: false,
+      },
+      params: {status: "success"},
+      settings: {captive_portal_supports_coa: true},
+    });
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    getPaymentStatus.mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mustLogin: false,
+        mustLogout: true,
+        repeatLogin: true,
+      }),
+    );
+  });
+
+  it("logs in directly after a confirmed offline first purchase", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+      settings: {captive_portal_supports_coa: true},
+      captivePortalSyncAuth: true,
+    });
+    storePaymentReturnContext(
+      {
+        ...props.userData,
+        payment_id: "payment-id",
+        payment_requires_internet: false,
+      },
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mustLogin: true,
+        mustLogout: false,
+        repeatLogin: false,
+      }),
+    );
+    expect(props.cookies.get("default_mustLogin")).toBe(true);
+    expect(localStorage.getItem("default_mustLogin")).toBe("true");
+    expect(validateToken.mock.calls[0][3].radius_user_token).toBeUndefined();
+  });
+
+  it("does not reconnect when the backend still reports a waiting payment", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "waiting"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/draft");
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+  });
+
+  it("moves a hosted return to processing when fulfillment is pending", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "processing"});
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/processing", {
+      replace: true,
+    });
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+    expect(props.setUserData).not.toHaveBeenCalled();
+  });
+
+  it("checks a processing payment again without asking the buyer to retry", async () => {
+    jest.useFakeTimers();
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "processing"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus
+      .mockResolvedValueOnce({status: "processing"})
+      .mockResolvedValueOnce({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(wrapper.find("Navigate")).toHaveLength(0);
+    expect(wrapper.find(Loader)).toHaveLength(1);
+    expect(wrapper.find("button")).toHaveLength(0);
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+    expect(readPaymentReturnContext("default")).toBeNull();
+    expect(props.navigate).toHaveBeenCalledWith("/default/status", {
+      replace: true,
+    });
+  });
+
+  it("does not treat a processing URL without a payment as a success", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "processing"},
+    });
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(props.navigate).toHaveBeenCalledWith("/default/status", {
+      replace: true,
+    });
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(getPaymentStatus).not.toHaveBeenCalled();
+  });
+
+  it("offers a generic retry after waiting for fulfillment and stops checking", async () => {
+    jest.useFakeTimers();
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "processing"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "processing"});
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(3999);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(3);
+    await jest.advanceTimersByTimeAsync(73999);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(10);
+    expect(wrapper.find(Loader)).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(11);
+    expect(wrapper.find(".main-column h2.payment-status-row-1").text()).toBe(
+      "We couldn’t confirm your payment",
+    );
+    expect(wrapper.find(".payment-status-row-2").text()).toBe(
+      "Please wait a moment and check again. If you’ve already been charged, contact support before making another payment.",
+    );
+    expect(
+      wrapper.find(".payment-status-row-3 button.button.full"),
+    ).toHaveLength(1);
+    expect(wrapper.find(".payment-status-row-3 button").text()).toBe(
+      "Check payment status",
+    );
+    expect(wrapper.find(Contact)).toHaveLength(1);
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+    getPaymentStatus.mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper.find("button").simulate("click");
+    await jest.advanceTimersByTimeAsync(0);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(12);
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+    expect(readPaymentReturnContext("default")).toBeNull();
+  });
+
+  it("stops scheduled fulfillment checks when leaving the return page", async () => {
+    jest.useFakeTimers();
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "processing"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "processing"});
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    wrapper.instance().componentWillUnmount();
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains the payment when the authentication token is unavailable", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(getPaymentStatus).not.toHaveBeenCalled();
+    expect(validateToken).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+    expect(wrapper.state("statusError")).toBe(true);
+  });
+
+  it("confirms a hosted payment with the session-storage authentication token", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    window.sessionStorage.setItem("default_auth_token", "session-token");
+    getPaymentStatus.mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(getPaymentStatus).toHaveBeenCalledWith(
+      "default",
+      "payment-id",
+      {tokenType: "Bearer", tokenValue: "session-token"},
+      expect.any(Function),
+    );
+    expect(props.logout).not.toHaveBeenCalled();
+  });
+
+  it("does not replay reconnect flags on a refreshed success URL", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-id"},
+      props.settings,
+      props.orgSlug,
+    );
+    getPaymentStatus.mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    props.setUserData.mockClear();
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a hosted payment after a transient status failure", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    getPaymentStatus.mockResolvedValueOnce(false).mockResolvedValueOnce({
+      status: "success",
+    });
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(wrapper.state("statusError")).toBe(true);
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+    expect(readPaymentReturnContext("default")).toBe(null);
+  });
+
+  it("retains the payment if the success page unmounts during confirmation", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    let finishRequest;
+    getPaymentStatus.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishRequest = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const mounting = wrapper.instance().componentDidMount();
+    wrapper.unmount();
+    finishRequest({status: "success"});
+    await mounting;
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-id");
+    expect(validateToken).not.toHaveBeenCalled();
+  });
+
+  it("uses the iframe confirmation once without a second status request", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    confirmPaymentReturn("default", "payment-id");
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    expect(getPaymentStatus).not.toHaveBeenCalled();
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+    props.setUserData.mockClear();
+    await wrapper.instance().componentDidMount();
+    expect(props.setUserData).not.toHaveBeenCalled();
+  });
+
   it.each([
     [true, {mustLogin: "false", mustLogout: "true", repeatLogin: "true"}],
     [false, {mustLogin: "true", mustLogout: "false", repeatLogin: "false"}],
@@ -917,6 +1340,7 @@ describe("Test <PaymentStatus /> cases", () => {
         cookies: new Cookies(),
       });
       props.settings.payment_requires_internet = paymentRequiresInternet;
+      confirmPayment(props.userData, props.settings, props.cookies);
       validateToken.mockReturnValue(true);
       wrapper = shallow(<PaymentStatus {...props} />, {
         context: loadingContextValue,
@@ -940,6 +1364,7 @@ describe("Test <PaymentStatus /> cases", () => {
       params: {status: "success"},
     });
     props.settings.payment_requires_internet = false;
+    confirmPayment(props.userData, props.settings, props.cookies);
     validateToken.mockReturnValue(true);
     wrapper = shallow(<PaymentStatus {...props} />, {
       context: loadingContextValue,
@@ -962,13 +1387,14 @@ describe("Test <PaymentStatus /> cases", () => {
     ]);
   });
 
-  it("does not force logout/relogin on success when captive portal supports CoA", async () => {
+  it("forces logout and relogin after confirmed payment when captive portal supports CoA", async () => {
     const spyToast = jest.spyOn(toast, "success");
     props = createTestProps({
       userData: {...responseData, is_verified: true},
       params: {status: "success"},
     });
     props.settings.captive_portal_supports_coa = true;
+    confirmPayment(props.userData, props.settings, props.cookies);
     validateToken.mockReturnValue(true);
     wrapper = shallow(<PaymentStatus {...props} />, {
       context: loadingContextValue,
@@ -981,7 +1407,13 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(wrapper.find("Navigate").props().to).toEqual("/default/status");
     expect(spyToast.mock.calls.length).toBe(1);
     expect(comp.props.logout).not.toHaveBeenCalled();
-    expect(comp.props.setUserData).not.toHaveBeenCalled();
+    expect(comp.props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mustLogin: false,
+        mustLogout: true,
+        repeatLogin: true,
+      }),
+    );
   });
 
   it.each([
@@ -999,8 +1431,13 @@ describe("Test <PaymentStatus /> cases", () => {
       false,
       {mustLogin: true, mustLogout: false, repeatLogin: false},
     ],
-    // CoA restores portal access without any login or logout action.
-    ["an internet-required payment with CoA", true, true, null],
+    // CoA does not guarantee that the old accounting session is closed.
+    [
+      "an internet-required payment with CoA",
+      true,
+      true,
+      {mustLogin: false, mustLogout: true, repeatLogin: true},
+    ],
     // Without a prior portal session, CoA cannot authorize the user.
     [
       "a payment that does not require Internet with CoA",
@@ -1022,6 +1459,7 @@ describe("Test <PaymentStatus /> cases", () => {
       });
       props.settings.payment_requires_internet = paymentRequiresInternet;
       props.settings.captive_portal_supports_coa = captivePortalSupportsCoa;
+      confirmPayment(props.userData, props.settings, props.cookies);
       validateToken.mockReturnValue(true);
       wrapper = shallow(<PaymentStatus {...props} />, {
         context: loadingContextValue,
@@ -1034,12 +1472,12 @@ describe("Test <PaymentStatus /> cases", () => {
     },
   );
 
-  it("logs an external offline upgrade into the captive portal after payment with CoA", async () => {
+  it("restarts an external offline upgrade session after payment with CoA", async () => {
     const cookies = new Cookies();
     const expectedFlags = {
-      mustLogin: true,
-      mustLogout: false,
-      repeatLogin: false,
+      mustLogin: false,
+      mustLogout: true,
+      repeatLogin: true,
     };
     props = createTestProps({
       userData: {},
@@ -1049,13 +1487,14 @@ describe("Test <PaymentStatus /> cases", () => {
     });
     props.settings.payment_requires_internet = false;
     props.settings.captive_portal_supports_coa = true;
-    storePaymentReturnContext(
+    confirmPayment(
       {
         ...responseData,
         in_upgrade: true,
         payment_requires_internet: false,
       },
       props.settings,
+      cookies,
     );
     wrapper = shallow(<PaymentStatus {...props} />, {
       context: loadingContextValue,
@@ -1088,6 +1527,7 @@ describe("Test <PaymentStatus /> cases", () => {
 
   it("submits the captive portal login after an offline iframe upgrade", async () => {
     const cookies = new Cookies();
+    const deviceMac = "aa:bb:cc:dd:ee:ff";
     const settings = {
       ...defaultConfig.settings,
       payment_iframe: true,
@@ -1100,10 +1540,13 @@ describe("Test <PaymentStatus /> cases", () => {
       is_verified: true,
       in_upgrade: undefined,
     };
-    storePaymentReturnContext(
+    confirmPayment(
       {...validatedUser, in_upgrade: true, payment_requires_internet: false},
       settings,
+      cookies,
+      deviceMac,
     );
+    axios.mockResolvedValueOnce({status: 200, data: [], headers: {}});
     let resolvePaymentValidation;
     validateToken
       .mockImplementationOnce(
@@ -1189,6 +1632,9 @@ describe("Test <PaymentStatus /> cases", () => {
       "/default/status",
     );
     expect(submit).toHaveBeenCalledTimes(1);
+    expect(axios.mock.calls[0][0].params).toEqual({
+      is_open: true,
+    });
     ["mustLogin", "mustLogout", "repeatLogin"].forEach((flag) => {
       cookies.remove(`default_${flag}`, {path: "/"});
       localStorage.removeItem(`default_${flag}`);
@@ -1197,7 +1643,11 @@ describe("Test <PaymentStatus /> cases", () => {
   });
 
   it.each([
-    ["keeps CoA handling", true, null],
+    [
+      "restarts the portal session with CoA",
+      true,
+      {mustLogin: false, mustLogout: true, repeatLogin: true},
+    ],
     [
       "restarts the portal session without CoA",
       false,
@@ -1212,13 +1662,14 @@ describe("Test <PaymentStatus /> cases", () => {
       });
       props.settings.payment_requires_internet = false;
       props.settings.captive_portal_supports_coa = captivePortalSupportsCoa;
-      storePaymentReturnContext(
+      confirmPayment(
         {
           ...responseData,
           in_upgrade: true,
           payment_requires_internet: true,
         },
         props.settings,
+        props.cookies,
       );
       wrapper = shallow(<PaymentStatus {...props} />, {
         context: loadingContextValue,
@@ -1322,7 +1773,10 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(mockCookiesSet).toHaveBeenCalledWith(
       "default_proceedToPayment",
       true,
-      {path: "/", maxAge: 60},
+      {
+        path: "/",
+        maxAge: 60,
+      },
     );
     // Verify userData was updated with proceedToPayment
     expect(wrapper.instance().props.setUserData).toHaveBeenCalledWith(
@@ -1532,7 +1986,10 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(mockCookiesSet).toHaveBeenCalledWith(
       "default_proceedToPayment",
       true,
-      {path: "/", maxAge: 60},
+      {
+        path: "/",
+        maxAge: 60,
+      },
     );
     expect(props.authenticate).toHaveBeenCalledWith(true);
   });
@@ -1597,7 +2054,7 @@ describe("Test <PaymentStatus /> cases", () => {
       },
     });
     localStorage.setItem("default_proceedToPayment", "true");
-    storePaymentReturnContext(props.userData, props.settings);
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
     validateToken.mockReturnValue(true);
     cancelUpgradePlan.mockResolvedValue({
       in_upgrade: false,
@@ -1632,7 +2089,7 @@ describe("Test <PaymentStatus /> cases", () => {
       path: "/",
     });
     expect(localStorage.getItem("default_proceedToPayment")).toBeNull();
-    expect(takePaymentReturnContext()).toBe(null);
+    expect(readPaymentReturnContext("default")).toBeNull();
   });
 
   it("should finish upgrade cancellation cleanup after unmounting", async () => {
@@ -1775,7 +2232,7 @@ describe("Test <PaymentStatus /> cases", () => {
     });
     await tick();
     localStorage.setItem("default_proceedToPayment", "true");
-    storePaymentReturnContext(props.userData, props.settings);
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
     wrapper.find(".payment-status-row-4 .button").simulate("click", {});
     await tick();
     expect(spyToastError).toHaveBeenCalledTimes(1);
@@ -1786,7 +2243,7 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(props.setUserData).not.toHaveBeenCalled();
     expect(props.navigate).not.toHaveBeenCalled();
     expect(localStorage.getItem("default_proceedToPayment")).toBe("true");
-    expect(takePaymentReturnContext()).toEqual({
+    expect(readPaymentReturnContext("default")).toEqual({
       inUpgrade: true,
       paymentRequiresInternet: false,
     });
@@ -2324,5 +2781,360 @@ describe("Test <PaymentStatus /> cases", () => {
     expect(props.navigate).toHaveBeenCalledWith(`/${props.orgSlug}/status`);
     // Keep WLP session intact; only tear down captive portal session
     expect(props.logout).not.toHaveBeenCalled();
+  });
+
+  it("confirms payment when the buyer enters success during draft validation", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "draft"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    let finishDraftValidation;
+    validateToken
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishDraftValidation = resolve;
+          }),
+      )
+      .mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const initialLoad = wrapper.instance().componentDidMount();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "success"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    await tick();
+    finishDraftValidation(true);
+    await initialLoad;
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({mustLogout: true, repeatLogin: true}),
+    );
+  });
+
+  it("does not navigate to draft when the buyer leaves during validation", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    getPaymentStatus.mockResolvedValue({status: "waiting"});
+    let finishValidation;
+    validateToken
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishValidation = resolve;
+          }),
+      )
+      .mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const initialLoad = wrapper.instance().componentDidMount();
+    await tick();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "failed"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    finishValidation(true);
+    await initialLoad;
+    expect(props.navigate).not.toHaveBeenCalledWith("/default/payment/draft");
+  });
+
+  it("checks the new organization without applying the previous organization's response", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-a"},
+      props.settings,
+      "default",
+    );
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "payment-b"},
+      props.settings,
+      "other",
+    );
+    let finishFirstPayment;
+    getPaymentStatus
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirstPayment = resolve;
+          }),
+      )
+      .mockResolvedValue({status: "success"});
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const firstLoad = wrapper.instance().componentDidMount();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({orgSlug: "other"});
+    wrapper.instance().componentDidUpdate(previousProps);
+    await tick();
+    finishFirstPayment({status: "success"});
+    await firstLoad;
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    expect(readPaymentReturnContext("default").paymentId).toBe("payment-a");
+    expect(readPaymentReturnContext("other")).toBeNull();
+    expect(props.setUserData).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates token validation when the payment page unmounts", async () => {
+    props = createTestProps({
+      userData: {...responseData, is_verified: true, auth_token: "token"},
+      params: {status: "success"},
+    });
+    confirmPayment(props.userData, props.settings, props.cookies);
+    let finishValidation;
+    validateToken.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishValidation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    const loading = wrapper.instance().componentDidMount();
+    await tick();
+    const isCurrent = validateToken.mock.calls[0][6];
+    expect(isCurrent()).toBe(true);
+    wrapper.instance().componentWillUnmount();
+    expect(isCurrent()).toBe(false);
+    finishValidation(false);
+    await loading;
+    expect(props.logout).not.toHaveBeenCalled();
+  });
+
+  it("keeps gateway choices and responses separate when changing organizations", async () => {
+    const payment = {
+      payment_id: "payment-a",
+      payment_gateway: null,
+      payment_requires_internet: null,
+      payment_url: "https://payments.example/select",
+    };
+    props = createTestProps({
+      userData: {...responseData, ...payment},
+      params: {status: "gateway"},
+    });
+    getGateways.mockResolvedValueOnce({
+      gateways: [{key: "gateway-a", label: "Gateway A"}],
+    });
+    validateToken.mockResolvedValue(true);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    await wrapper.instance().componentDidMount();
+    wrapper.instance().selectGateway("gateway-a");
+    let finishSelection;
+    selectGateway.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSelection = resolve;
+        }),
+    );
+    const selecting = wrapper.instance().proceedWithGateway();
+    let finishOldGateways;
+    getGateways
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishOldGateways = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        gateways: [{key: "gateway-b", label: "Gateway B"}],
+      });
+    const oldGateways = wrapper.instance().loadGateways(props.userData);
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({
+      orgSlug: "other",
+      userData: {...props.userData, payment_id: "payment-b"},
+    });
+    wrapper.instance().componentDidUpdate(previousProps);
+    await tick();
+    finishOldGateways({gateways: [{key: "gateway-a", label: "Gateway A"}]});
+    finishSelection({payment_gateway: "gateway-a"});
+    await oldGateways;
+    await selecting;
+    expect(wrapper.state("gateways")).toEqual([
+      {key: "gateway-b", label: "Gateway B"},
+    ]);
+    expect(wrapper.state("selectedGateway")).toBeNull();
+    expect(wrapper.state("submittingGateway")).toBe(false);
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+  });
+
+  it("does not let an old cancellation replace a newer payment route", async () => {
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {...responseData, in_upgrade: true, payment_id: "old-payment"},
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({
+      params: {status: "draft"},
+      userData: {...props.userData, payment_id: "new-payment"},
+    });
+    wrapper.instance().componentDidUpdate(previousProps);
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "new-payment"},
+      props.settings,
+      props.orgSlug,
+    );
+    props.setUserData.mockClear();
+    resolveCancellation({});
+    await cancellation;
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("new-payment");
+  });
+
+  it("clears a cancelled upgrade when the draft still has the same payment", async () => {
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {
+        ...responseData,
+        in_upgrade: true,
+        payment_id: "payment-id",
+        payment_url: "https://payment.example.com/pay/1",
+      },
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    const currentUser = {...props.userData, first_name: "Updated"};
+    wrapper.setProps({params: {status: "draft"}, userData: currentUser});
+    wrapper.instance().componentDidUpdate(previousProps);
+    storePaymentReturnContext(currentUser, props.settings, props.orgSlug);
+    props.setUserData.mockClear();
+    resolveCancellation({first_name: "Stale"});
+    await cancellation;
+    expect(props.setUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        first_name: "Updated",
+        in_upgrade: false,
+        payment_url: null,
+      }),
+    );
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default")).toBeNull();
+  });
+
+  it("preserves a newer checkout context when cancellation finishes", async () => {
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {...responseData, in_upgrade: true, payment_id: "old-payment"},
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "draft"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    storePaymentReturnContext(
+      {...props.userData, payment_id: "new-payment"},
+      props.settings,
+      props.orgSlug,
+    );
+    props.setUserData.mockClear();
+    resolveCancellation({});
+    await cancellation;
+    expect(props.setUserData).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(readPaymentReturnContext("default").paymentId).toBe("new-payment");
+  });
+
+  it("checks the cancelled payment again when a success return is processing", async () => {
+    jest.useFakeTimers();
+    let resolveCancellation;
+    props = createTestProps({
+      params: {status: "cancelled"},
+      userData: {
+        ...responseData,
+        is_verified: true,
+        auth_token: "token",
+        in_upgrade: true,
+        payment_id: "payment-id",
+      },
+    });
+    cancelUpgradePlan.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCancellation = resolve;
+        }),
+    );
+    getPaymentStatus
+      .mockResolvedValueOnce({status: "processing"})
+      .mockResolvedValueOnce({status: "failed", reason: "cancelled"});
+    validateToken.mockResolvedValue(true);
+    storePaymentReturnContext(props.userData, props.settings, props.orgSlug);
+    wrapper = shallow(<PaymentStatus {...props} />, {
+      context: loadingContextValue,
+      disableLifecycleMethods: true,
+    });
+    wrapper.setState({isTokenValid: true});
+    const cancellation = wrapper.instance().backToStatus();
+    const previousProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "success"}});
+    wrapper.instance().componentDidUpdate(previousProps);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(getPaymentStatus).toHaveBeenCalledTimes(1);
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/processing", {
+      replace: true,
+    });
+    const successProps = wrapper.instance().props;
+    wrapper.setProps({params: {status: "processing"}});
+    wrapper.instance().componentDidUpdate(successProps);
+    resolveCancellation({});
+    await cancellation;
+    await jest.advanceTimersByTimeAsync(0);
+    expect(getPaymentStatus).toHaveBeenCalledTimes(2);
+    expect(props.navigate).toHaveBeenCalledWith("/default/payment/cancelled");
   });
 });

@@ -1,4 +1,5 @@
-import {localStorage} from "./storage";
+import {localStorage, sessionStorage} from "./storage";
+import {paymentReconnectMacKey} from "./payment";
 
 /**
  * Stores a value in both cookies and localStorage if synchronous
@@ -75,6 +76,7 @@ export const clearStoredValue = (key, cookies) => {
 
 // Clears the flags which drive the captive portal login/logout steps.
 export const clearCaptivePortalFlags = (orgSlug, cookies) => {
+  sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
   [
     "mustLogin",
     "mustLogout",

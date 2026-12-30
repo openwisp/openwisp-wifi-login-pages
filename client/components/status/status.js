@@ -38,11 +38,15 @@ import Loader from "../../utils/loader";
 import {initialState} from "../../reducers/organization";
 import Logout from "../organization-wrapper/lazy-logout";
 import InfoModal from "../../utils/modal";
-import {localStorage} from "../../utils/storage";
+import {localStorage, sessionStorage} from "../../utils/storage";
 import handleSession from "../../utils/session";
 import getPlanSelection from "../../utils/get-plan-selection";
 import getPlans from "../../utils/get-plans";
-import {getPaymentRoute, requiresInternet} from "../../utils/payment";
+import {
+  getPaymentRoute,
+  paymentReconnectMacKey,
+  requiresInternet,
+} from "../../utils/payment";
 import upgradePlan from "../../utils/upgrade-plan";
 import {
   storeValue,
@@ -331,7 +335,9 @@ export default class Status extends React.Component {
           false,
           cookies,
         );
-        this.notifyCpLogin(userData);
+        if (!proceedToPayment) {
+          this.notifyCpLogin(userData);
+        }
         this.loginFormRef.current.submit();
       } else if (!shouldLogin) {
         // If the user is already logged in, we need to handle the
@@ -461,7 +467,7 @@ export default class Status extends React.Component {
     this.updateSpinner();
   }
 
-  async getUserRadiusSessions(params) {
+  async getUserRadiusSessions(params, updateState = true) {
     const {cookies, orgSlug, logout, userData} = this.props;
     const url = getUserRadiusSessionsUrl(orgSlug);
     const auth_token = cookies.get(`${orgSlug}_auth_token`);
@@ -477,6 +483,9 @@ export default class Status extends React.Component {
         url,
         params,
       });
+      if (!updateState) {
+        return response;
+      }
       const {headers} = response;
       if (params.is_open) {
         options.activeSessions = response.data;
@@ -494,7 +503,7 @@ export default class Status extends React.Component {
       this.setStateSafe(options);
     } catch (error) {
       if (!this.isComponentMounted) {
-        return;
+        return undefined;
       }
       // logout only if unauthorized or forbidden
       if (
@@ -505,9 +514,13 @@ export default class Status extends React.Component {
         toast.error(t`ERR_OCCUR`, {
           onOpen: () => toast.dismiss(mainToastId),
         });
+        if (!updateState) {
+          return error.response;
+        }
       }
       logError(error, t`ERR_OCCUR`);
     }
+    return undefined;
   }
 
   async getUserRadiusUsage() {
@@ -703,15 +716,45 @@ export default class Status extends React.Component {
       setUserData,
       internetMode,
       captivePortalSyncAuth,
+      userData: {username},
     } = this.props;
-    const macaddr = cookies.get(`${orgSlug}_macaddr`);
-    const params = {calling_station_id: macaddr};
     if (!this.captivePortalLogoutOnly) {
       localStorage.setItem("userAutoLogin", String(userAutoLogin));
     }
-    setLoading(true);
-    await this.getUserActiveRadiusSessions(params);
-    const {sessionsToLogout} = this.state;
+    if (repeatLogin) {
+      // The delayed reconnect callback must release only this operation's
+      // loader if it becomes stale, so record a unique owner for it.
+      this.loadingOwner = {};
+      setLoading(true, this.loadingOwner);
+    } else {
+      setLoading(true);
+    }
+    let sessionsToLogout = [];
+    if (repeatLogin) {
+      if (!internetMode) {
+        const session = await this.findPaymentSession(orgSlug);
+        const {orgSlug: currentOrg, userData: currentUser} = this.props;
+        if (
+          !this.isComponentMounted ||
+          currentOrg !== orgSlug ||
+          currentUser.username !== username
+        ) {
+          setLoading(false, this.loadingOwner);
+          return;
+        }
+        if (session === false) {
+          setLoading(false, this.loadingOwner);
+          return;
+        }
+        if (session) {
+          sessionsToLogout = [session];
+        }
+      }
+    } else {
+      const macaddr = cookies.get(`${orgSlug}_macaddr`);
+      await this.getUserActiveRadiusSessions({calling_station_id: macaddr});
+      ({sessionsToLogout} = this.state);
+    }
 
     // In internet mode there is no captive portal session to tear down, so
     // skip the logout form and settle the page directly below.
@@ -742,26 +785,34 @@ export default class Status extends React.Component {
           true,
           cookies,
         );
-        this.logoutFormRef.current.submit();
+        if (repeatLogin) {
+          // Wait for React to put the selected session ID in the logout form.
+          this.setStateSafe({sessionsToLogout}, () =>
+            this.logoutFormRef.current?.submit(),
+          );
+        } else {
+          this.logoutFormRef.current.submit();
+        }
         return;
       }
     }
 
     if (repeatLogin) {
-      // no portal session to log out, so just log in again
+      // If WLP cannot safely log out a session, try login on this browser
+      // without selecting another device's session.
       const {userData} = this.props;
       this.repeatLogin = false;
       // Prevent logout flags from restarting the flow after synchronous login.
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
+      sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
       setUserData({
         ...userData,
         mustLogout: undefined,
         repeatLogin: undefined,
       });
       if (this.loginFormRef && this.loginFormRef.current) {
-        this.notifyCpLogin(userData);
         this.loginFormRef.current.submit();
       } else {
         setLoading(false);
@@ -778,6 +829,52 @@ export default class Status extends React.Component {
     setLoading(false);
     toast[toastLevel](toastMessage);
   };
+
+  /**
+   * Find the purchasing device's open RADIUS session using the MAC saved at
+   * checkout, so reconnecting after payment does not log out another device.
+   * Return the session only for a single verified match. Null means no match,
+   * undefined means the lookup was inconclusive, and false means auth was rejected.
+   */
+  async findPaymentSession(orgSlug) {
+    const mac = sessionStorage.getItem(paymentReconnectMacKey(orgSlug));
+    if (!mac) {
+      return undefined;
+    }
+    const response = await this.getUserRadiusSessions({is_open: true}, false);
+    // The lookup already handled the auth failure. Do not start a portal login.
+    if (response?.status === 401 || response?.status === 403) {
+      return false;
+    }
+    // RADIUS filters MACs by exact spelling on this endpoint; compare locally.
+    // If the first page is incomplete, do not assume there are no other matches.
+    if (
+      !Array.isArray(response?.data) ||
+      response.headers?.link?.includes('rel="next"')
+    ) {
+      return undefined;
+    }
+    const normalizeMac = (value) => value.toLowerCase().replace(/-/g, ":");
+    const deviceMac = normalizeMac(mac);
+    if (
+      response.data.some(
+        (session) =>
+          !session?.calling_station_id ||
+          typeof session.calling_station_id !== "string",
+      )
+    ) {
+      return undefined;
+    }
+    const matches = response.data.filter(
+      (session) => normalizeMac(session.calling_station_id) === deviceMac,
+    );
+    if (matches.length === 0) {
+      return null;
+    }
+    return matches.length === 1 && matches[0].session_id
+      ? matches[0]
+      : undefined;
+  }
 
   /*
    * We use <iframe> to perform the POST to the captive portal login URL
@@ -914,23 +1011,89 @@ export default class Status extends React.Component {
     }
 
     if (repeatLogin) {
+      const {userData: buyer, language} = this.props;
+      const {sessionsToLogout} = this.state;
+      const [oldSession] = sessionsToLogout;
+      // Release only this operation's loader if the delayed work below
+      // becomes stale. The wrapper ignores a non-matching owner, so a
+      // newer operation keeps its loader.
+      const {loadingOwner} = this;
+      const isCurrent = () => {
+        const {orgSlug: currentOrg, userData} = this.props;
+        return (
+          this.isComponentMounted &&
+          currentOrg === orgSlug &&
+          userData.username === buyer.username
+        );
+      };
       this.repeatLogin = false;
       clearStoredValue(`${orgSlug}_mustLogout`, cookies);
       clearStoredValue(`${orgSlug}_logoutFormSubmitted`, cookies);
       clearStoredValue(`${orgSlug}_repeatLogin`, cookies);
-      toast.info(t`PLEASE_WAIT`, {autoClose: wait_after});
+      sessionStorage.removeItem(paymentReconnectMacKey(orgSlug));
       setTimeout(async () => {
-        toast.info(t`PLEASE_LOGIN`, {autoClose: 10000});
-        const {userData} = this.props;
+        if (!isCurrent()) {
+          setLoading(false, loadingOwner);
+          return;
+        }
+        let {userData} = this.props;
+        let needsPortal = false;
+        if (!captivePortalSyncAuth && oldSession?.calling_station_id) {
+          // Accounting-Stop can revoke the token issued before logout. Refresh
+          // only after the configured wait and after the old session is gone.
+          const response = await this.getUserRadiusSessions(
+            {is_open: true, calling_station_id: oldSession.calling_station_id},
+            false,
+          );
+          if (!isCurrent()) {
+            setLoading(false, loadingOwner);
+            return;
+          }
+          needsPortal =
+            !Array.isArray(response?.data) ||
+            Boolean(response.headers?.link?.includes('rel="next"')) ||
+            response.data.some(
+              (session) => session.session_id === oldSession.session_id,
+            );
+          if (!needsPortal) {
+            let refreshedUser;
+            const valid = await validateToken(
+              cookies,
+              orgSlug,
+              (data) => {
+                refreshedUser = data;
+              },
+              {...userData, radius_user_token: undefined},
+              logout,
+              language,
+              isCurrent,
+            );
+            if (!isCurrent()) {
+              setLoading(false, loadingOwner);
+              return;
+            }
+            if (!valid) {
+              setLoading(false, loadingOwner);
+              return;
+            }
+            needsPortal =
+              !refreshedUser?.radius_user_token ||
+              refreshedUser.username !== buyer.username;
+            if (!needsPortal) userData = refreshedUser;
+          }
+        }
         setUserData({
           ...userData,
           mustLogout: undefined,
           repeatLogin: undefined,
         });
-        setLoading(false);
-        if (this.loginFormRef && this.loginFormRef.current) {
-          this.notifyCpLogin(userData);
-          this.loginFormRef.current.submit();
+        setLoading(false, loadingOwner);
+        if (needsPortal) {
+          toast.warning(t`PAY_RECONNECT_MANUALLY`);
+        } else if (this.loginFormRef.current) {
+          this.setStateSafe({password: userData.radius_user_token}, () => {
+            if (isCurrent()) this.loginFormRef.current?.submit();
+          });
         }
       }, wait_after);
     }
