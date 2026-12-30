@@ -800,9 +800,6 @@ msgstr "Подождите немного и проверьте ещё раз. �
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Проверить статус платежа"
 
-msgid "PAY_RECONNECT_MANUALLY"
-msgstr "Подключитесь к WiFi заново и войдите через портал, чтобы воспользоваться новым тарифом."
-
 #: client/components/payment-status/payment-status.js
 msgid "You've used all payment attempts for this purchase."
 msgstr ""

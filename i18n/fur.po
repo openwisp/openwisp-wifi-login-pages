@@ -795,9 +795,6 @@ msgstr "Spiete un moment e torne controle. Se il paiament ti è za stât addebit
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Controle il stât dal paiament"
 
-msgid "PAY_RECONNECT_MANUALLY"
-msgstr "Torne conetiti al WiFi e jentre dal portâl di acès par doprâ il to gnûf plan."
-
 #: client/components/payment-status/payment-status.js
 msgid "You've used all payment attempts for this purchase."
 msgstr ""

@@ -54,6 +54,8 @@ export default class CompleteSignup extends React.Component {
 
   componentWillUnmount() {
     this.isComponentMounted = false;
+    const {setLoading} = this.context;
+    setLoading(false, this);
   }
 
   componentDidMount() {
@@ -61,7 +63,7 @@ export default class CompleteSignup extends React.Component {
     const {setTitle, orgName, settings, orgSlug, language, userData} =
       this.props;
     setTitle(t`REGISTRATION_TITL`, orgName);
-    setLoading(true);
+    setLoading(true, this);
     this.handleAutoTransition({
       orgSlug,
       userData,

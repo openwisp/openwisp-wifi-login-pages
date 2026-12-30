@@ -136,6 +136,7 @@ const validateToken = async (
           const updatedUserData = updateCurrentUserData((currentUserData) => ({
             ...currentUserData,
             ...data,
+            payment_blocked: true,
             payment_url: null,
             proceedToPayment: false,
           }));
@@ -154,6 +155,7 @@ const validateToken = async (
           setUserData({
             ...userData,
             ...data,
+            payment_blocked: true,
             payment_url: null,
             proceedToPayment: false,
           });

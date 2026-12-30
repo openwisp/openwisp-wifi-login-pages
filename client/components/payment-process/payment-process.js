@@ -12,6 +12,7 @@ import validateToken, {
   handlePaymentStatusUnauthorized,
 } from "../../utils/validate-token";
 import getPaymentStatusRedirectUrl from "../../utils/get-payment-status";
+import {sessionStorage} from "../../utils/storage";
 import {
   gatewayRoute,
   getPaymentLoginUrl,
@@ -107,6 +108,11 @@ export default class PaymentProcess extends React.Component {
       switch (type) {
         case "paymentClose": {
           const returnContext = readPaymentReturnContext(orgSlug);
+          const paymentToken =
+            sessionStorage.getItem(`${orgSlug}_auth_token`) ||
+            userData.auth_token ||
+            userData.key ||
+            cookies.get(`${orgSlug}_auth_token`);
           this.checkingPayment = true;
           let redirectUrl;
           try {
@@ -116,7 +122,7 @@ export default class PaymentProcess extends React.Component {
               message.paymentId,
               {
                 tokenType: "Bearer",
-                tokenValue: userData.auth_token,
+                tokenValue: paymentToken,
               },
               setUserData,
               userData,

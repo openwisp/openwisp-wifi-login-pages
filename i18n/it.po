@@ -795,9 +795,6 @@ msgstr "Attendi un momento e controlla di nuovo. Se ti è già stato addebitato 
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Controlla lo stato del pagamento"
 
-msgid "PAY_RECONNECT_MANUALLY"
-msgstr "Riconnettiti alla rete WiFi e accedi dal captive portal per usare il tuo nuovo piano."
-
 #: client/components/payment-status/payment-status.js
 msgid "You've used all payment attempts for this purchase."
 msgstr ""

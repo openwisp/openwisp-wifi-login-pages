@@ -792,9 +792,6 @@ msgstr "Bitte warten Sie einen Moment und prüfen Sie erneut. Wenn Ihnen der Bet
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Zahlungsstatus prüfen"
 
-msgid "PAY_RECONNECT_MANUALLY"
-msgstr "Verbinden Sie sich erneut mit dem WLAN und melden Sie sich am Anmeldeportal an, um Ihren neuen Tarif zu nutzen."
-
 #: client/components/payment-status/payment-status.js
 msgid "You've used all payment attempts for this purchase."
 msgstr ""

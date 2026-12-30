@@ -831,6 +831,7 @@ export default class PaymentStatus extends React.Component {
         setUserData({
           ...currentUserData,
           ...error.response.data,
+          payment_blocked: true,
           payment_url: null,
         });
         toast.error(getErrorText(error));
@@ -881,6 +882,7 @@ export default class PaymentStatus extends React.Component {
         setUserData({
           ...currentUserData,
           ...error.response.data,
+          payment_blocked: true,
           payment_url: null,
         });
         toast.error(getErrorText(error));
@@ -984,6 +986,9 @@ export default class PaymentStatus extends React.Component {
           !isCurrentPurchase() ||
           !responseMatchesPurchase(response)
         ) {
+          if (!valid && isCurrentPurchase()) {
+            toast.error(t`ERR_OCCUR`);
+          }
           return;
         }
       } else {
@@ -1066,10 +1071,14 @@ export default class PaymentStatus extends React.Component {
     }
     const {userData: currentUserData} = this.props;
     // An unselected or offline gateway cannot have initiated payment login.
-    const paymentRequiresInternet =
-      userData.payment_requires_internet === undefined
-        ? Boolean(settings.payment_requires_internet)
-        : userData.payment_requires_internet;
+    let paymentRequiresInternet;
+    if (userData.payment_requires_internet !== undefined) {
+      paymentRequiresInternet = userData.payment_requires_internet;
+    } else if (returnContext?.paymentRequiresInternet !== undefined) {
+      paymentRequiresInternet = returnContext.paymentRequiresInternet;
+    } else {
+      paymentRequiresInternet = Boolean(settings.payment_requires_internet);
+    }
     const noPaymentLogin =
       paymentRequiresInternet === null || paymentRequiresInternet === false;
     const responseHasSeparatePendingOrder = Boolean(

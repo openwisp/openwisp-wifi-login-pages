@@ -792,9 +792,6 @@ msgstr "Počakajte trenutek in znova preverite. Če vam je bil znesek že zarač
 msgid "PAY_CHECK_STATUS_BTN"
 msgstr "Preveri stanje plačila"
 
-msgid "PAY_RECONNECT_MANUALLY"
-msgstr "Znova se povežite z omrežjem WiFi in se prijavite prek portala, da začnete uporabljati novi paket."
-
 #: client/components/payment-status/payment-status.js
 msgid "You've used all payment attempts for this purchase."
 msgstr ""
