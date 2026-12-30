@@ -87,7 +87,7 @@ export default class CompleteSignup extends React.Component {
       message = t`ORG_REGISTRATION_DISABLED`;
     }
     this.setStateSafe({plans, plansFetched: true, plansError, message});
-    setLoading(false);
+    setLoading(false, this);
   };
 
   /**
@@ -101,7 +101,7 @@ export default class CompleteSignup extends React.Component {
       plansFetched: true,
       plansError: t`PLANS_FETCH_ERR`,
     });
-    setLoading(false);
+    setLoading(false, this);
   };
 
   finalOperations = (nextUserData, route) => {
@@ -110,7 +110,7 @@ export default class CompleteSignup extends React.Component {
     if (this.isComponentMounted) {
       setUserData(nextUserData);
       navigate(route);
-      setLoading(false);
+      setLoading(false, this);
     }
   };
 
@@ -153,7 +153,7 @@ export default class CompleteSignup extends React.Component {
       return;
     }
     if (!valid || !refreshedUser) {
-      setLoading(false);
+      setLoading(false, this);
       return;
     }
     this.finalOperations(
@@ -175,7 +175,7 @@ export default class CompleteSignup extends React.Component {
       } catch (error) {
         if (this.isComponentMounted) {
           handleFlowError(error, (errors) => this.setStateSafe({errors}));
-          setLoading(false);
+          setLoading(false, this);
         }
       }
       return;
@@ -210,7 +210,7 @@ export default class CompleteSignup extends React.Component {
       } catch (error) {
         if (this.isComponentMounted) {
           handleFlowError(error, (errors) => this.setStateSafe({errors}));
-          setLoading(false);
+          setLoading(false, this);
         }
       }
       return;
@@ -242,7 +242,7 @@ export default class CompleteSignup extends React.Component {
       return;
     }
 
-    setLoading(true);
+    setLoading(true, this);
     this.setStateSafe({errors: {}, submitting: true});
     const requiresPayment = selectedPlan.requires_payment === true;
 
@@ -301,7 +301,7 @@ export default class CompleteSignup extends React.Component {
             submitting: false,
           }),
         );
-        setLoading(false);
+        setLoading(false, this);
       }
     } finally {
       if (this.isComponentMounted) {
@@ -324,7 +324,7 @@ export default class CompleteSignup extends React.Component {
   handlePlansRetry = () => {
     const {orgSlug, language} = this.props;
     const {setLoading} = this.context;
-    setLoading(true);
+    setLoading(true, this);
     this.setStateSafe({errors: {}, plansError: null, message: null}, () => {
       getPlans(
         orgSlug,
