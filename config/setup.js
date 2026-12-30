@@ -3,8 +3,8 @@
 const fs = require("fs");
 const fse = require("fs-extra");
 const path = require("path");
-const yaml = require("js-yaml");
 const _ = require("lodash");
+const yaml = require("./yaml");
 
 const rootDir = process.cwd();
 const organizationsDir = path.join(rootDir, "organizations");

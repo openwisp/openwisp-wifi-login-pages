@@ -1,12 +1,12 @@
 const fs = require("fs");
 const path = require("path");
-const yaml = require("js-yaml");
 const {createPromptModule} = require("inquirer");
 
 const prompt = createPromptModule();
 const _ = require("lodash");
 const {detailedDiff} = require("deep-object-diff");
 const organizationExists = require("../internals/generators/utils/organizationExists");
+const yaml = require("./yaml");
 
 const rootDir = process.cwd();
 const orgConfigurationDir = path.join(rootDir, "organizations");

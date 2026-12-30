@@ -2,7 +2,7 @@
 const child_process = require("child_process");
 const path = require("path");
 const fs = require("fs");
-const yaml = require("js-yaml");
+const yaml = require("../config/yaml");
 const data = require("./testData.json");
 
 const writeOutput = (result) => {
