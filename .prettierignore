@@ -5,6 +5,7 @@
 
 # testing
 /coverage
+/client/test-translation.json
 
 # production
 /dist

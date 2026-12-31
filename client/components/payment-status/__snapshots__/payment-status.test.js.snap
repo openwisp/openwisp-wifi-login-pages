@@ -89,17 +89,17 @@ exports[`Test <PaymentStatus /> cases should render draft correctly 1`] = `
           >
             <input
               aria-describedby="payment-link-help"
-              aria-label="PAY_LINK_LBL"
+              aria-label="Payment link"
               className="input payment-link-input"
               id="payment-link"
               onClick={[Function]}
               readOnly={true}
-              title="PAY_LINK_COPY_HINT"
+              title="Click to copy"
               type="text"
               value="https://wifi.example.com/default/login?n=pay&sid=secret"
             />
             <button
-              aria-label="PAY_LINK_COPY_BTN"
+              aria-label="Copy Link"
               className="button partial payment-link-copy"
               onClick={[Function]}
               type="button"
@@ -111,7 +111,7 @@ exports[`Test <PaymentStatus /> cases should render draft correctly 1`] = `
               <span
                 className="payment-link-copy-label"
               >
-                PAY_LINK_COPY_BTN
+                Copy Link
               </span>
             </button>
           </div>

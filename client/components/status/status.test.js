@@ -296,11 +296,11 @@ describe("<Status /> usage rendering helpers", () => {
         "USAGE_TIME",
       );
       expect(element.find(".usage-check-used").text()).toContain(
-        "1TIME_HOUR_ABBR\u00a030TIME_MINUTE_ABBR\nUSAGE_USED_OF 3TIME_HOUR_ABBR",
+        "1h\u00a030m\nused of 3h",
       );
       expect(element.find(".usage-progress-details")).toHaveLength(1);
       expect(element.find(".usage-progress-remaining").text()).toBe(
-        "USAGE_REMAINING",
+        "remaining",
       );
       const progressbar = element.find(CircularProgressbarWithChildren);
       expect(progressbar.exists()).toBe(true);
@@ -342,11 +342,11 @@ describe("<Status /> usage rendering helpers", () => {
         width: "50%",
       });
       expect(element.find(".usage-progress-summary-used").text()).toContain(
-        "USAGE_USED_OF",
+        "used of",
       );
       expect(
         element.find(".usage-progress-summary-remaining").text(),
-      ).toContain("USAGE_REMAINING");
+      ).toContain("remaining");
     });
   });
 
@@ -407,7 +407,7 @@ describe("<Status /> usage rendering helpers", () => {
 
     expect(element.find(".usage-check-header").text()).toContain("USAGE_DATA");
     expect(element.text()).toContain(
-      `${formatBytes(1536, {round: 2}).replace(" ", "\u00a0")} USAGE_USED_OF ${formatBytes(2048, {round: 2}).replace(" ", "\u00a0")}`,
+      `${formatBytes(1536, {round: 2}).replace(" ", "\u00a0")} used of ${formatBytes(2048, {round: 2}).replace(" ", "\u00a0")}`,
     );
     expect(element.find(".usage-progress-bar-fill").prop("style")).toEqual({
       width: "75%",
@@ -454,12 +454,14 @@ describe("<Status /> usage rendering helpers", () => {
       showUpgradeBtn: true,
     });
     expect(component.find(".usage-overview-title").text()).toBe(
-      "USAGE_OVERVIEW",
+      "Usage overview",
     );
-    expect(component.text()).not.toContain("USAGE_OVERVIEW_DESCRIPTION");
+    expect(component.text()).not.toContain(
+      "Track how much time and data you've used",
+    );
     expect(component.find(".usage-reset-info")).toHaveLength(1);
     expect(component.find(".usage-reset-info").text()).toBe(
-      "USAGE_LIMITS_RESET_IN 1TIME_HOUR_ABBR",
+      "Usage limits reset in 1h",
     );
     dateSpy.mockRestore();
   });
@@ -478,7 +480,7 @@ describe("<Status /> usage rendering helpers", () => {
     });
     expect(component.find(".usage-overview h3")).toHaveLength(0);
     expect(component.find(".usage-overview-subscription").text()).toBe(
-      "CURRENT_SUBSCRIPTION_TXT\u00a0Premium",
+      "Current subscription:\u00a0Premium",
     );
     expect(component.find(".usage-overview-subscription strong").text()).toBe(
       "Premium",
@@ -568,7 +570,7 @@ describe("<Status /> usage rendering helpers", () => {
     const dateSpy = jest.spyOn(Date, "now").mockReturnValue(now * 1000);
     expect(
       wrapper.instance().getResetTimeRemaining(now + 3 * 86400 + 9000),
-    ).toBe("3TIME_DAY_ABBR\u00a02TIME_HOUR_ABBR\u00a030TIME_MINUTE_ABBR");
+    ).toBe("3d\u00a02h\u00a030m");
 
     dateSpy.mockRestore();
   });
@@ -587,9 +589,7 @@ describe("<Status /> usage rendering helpers", () => {
     );
 
     // Seconds remaining equals zero should return 0
-    expect(instance.getUserCheckFormattedValue(60, "seconds", 60)).toBe(
-      "0TIME_MINUTE_ABBR",
-    );
+    expect(instance.getUserCheckFormattedValue(60, "seconds", 60)).toBe("0m");
 
     // Default type should return numeric remaining as string
     expect(instance.getUserCheckFormattedValue(100, "custom", 20)).toBe("80");
@@ -598,9 +598,7 @@ describe("<Status /> usage rendering helpers", () => {
   it("should format remaining seconds when only minutes are present", () => {
     const instance = wrapper.instance();
     // total 300s, used 240s => remaining 60s => 1 minute
-    expect(instance.getUserCheckFormattedValue(300, "seconds", 240)).toBe(
-      "1TIME_MINUTE_ABBR",
-    );
+    expect(instance.getUserCheckFormattedValue(300, "seconds", 240)).toBe("1m");
   });
 
   it("should format used values for seconds and bytes correctly", () => {
@@ -608,12 +606,12 @@ describe("<Status /> usage rendering helpers", () => {
 
     // Seconds: used 5400 (1h30m) of total 9000 (2h30m)
     expect(instance.getUserCheckUsedValue(9000, "seconds", 5400)).toBe(
-      "1TIME_HOUR_ABBR\u00a030TIME_MINUTE_ABBR USAGE_USED_OF 2TIME_HOUR_ABBR\u00a030TIME_MINUTE_ABBR",
+      "1h\u00a030m used of 2h\u00a030m",
     );
 
     // Bytes: used 0 should include the byte unit
     expect(instance.getUserCheckUsedValue(2048, "bytes", 0)).toBe(
-      `${formatBytes(0, {round: 2}).replace(" ", "\u00a0")} USAGE_USED_OF ${formatBytes(2048, {round: 2}).replace(" ", "\u00a0")}`,
+      `${formatBytes(0, {round: 2}).replace(" ", "\u00a0")} used of ${formatBytes(2048, {round: 2}).replace(" ", "\u00a0")}`,
     );
 
     expect(instance.getUserCheckUsedValue(3072, "bytes", 1536)).toContain(
@@ -2624,14 +2622,11 @@ describe("<Status /> interactions", () => {
     // We only need to logout the user from WLP.
     expect(mockRef.submit.mock.calls.length).toBe(0);
     expect(status.repeatLogin).toBe(false);
-    expect(handleLogout).toHaveBeenCalledWith(
-      true,
-      false,
-      "error",
-      "INACTIVE_SESSION_LOGOUT",
-    );
+    const message =
+      "The WiFi session ended. You can log in again to start a new session.";
+    expect(handleLogout).toHaveBeenCalledWith(true, false, "error", message);
     expect(successToast).not.toHaveBeenCalled();
-    expect(errorToast).toHaveBeenCalledWith("INACTIVE_SESSION_LOGOUT");
+    expect(errorToast).toHaveBeenCalledWith(message);
     // This allows user to perform quick login.
     expect(localStorage).toEqual({userAutoLogin: "true"});
   });
@@ -3945,7 +3940,7 @@ describe("<Status /> interactions", () => {
     await tick();
     expect(wrapper.find(".usage-overview").exists()).toBe(true);
     expect(wrapper.find(".usage-overview-subscription").text()).toBe(
-      "CURRENT_SUBSCRIPTION_TXT\u00a01 GB bundle",
+      "Current subscription:\u00a01 GB bundle",
     );
     expect(wrapper.find(".usage-checks-container").exists()).toBe(false);
   });
