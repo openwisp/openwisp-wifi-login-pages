@@ -1,3 +1,5 @@
+// Use this loader for organization configs because js-yaml v5 no longer
+// resolves merge keys and timestamps by default and rejects empty variants.
 const yaml = require("js-yaml");
 
 // Keep the extra tags from js-yaml v4 without switching to YAML 1.1 scalars.
