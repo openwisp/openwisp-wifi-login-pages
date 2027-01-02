@@ -782,3 +782,21 @@ msgstr "Controlla quanto tempo e dati hai usato"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "I limiti di utilizzo si azzerano tra"
+
+#: client/utils/submit-portal-form.js:17
+msgid "CP_MIXED_CONTENT"
+msgstr "Questa pagina sicura non può inviare un modulo tramite HTTP. Chiedi all’amministratore di rete di abilitare HTTPS."
+
+#: client/utils/submit-portal-form.js:11
+#: client/utils/submit-portal-form.js:14
+msgid "CP_INVALID_URL"
+msgstr "L’indirizzo del captive portal non è valido. Contatta l’amministratore di rete."
+
+#: client/utils/submit-portal-form.js:5
+#: client/utils/submit-portal-form.js:24
+msgid "CP_SUBMIT_FAILED"
+msgstr "Impossibile inviare il modulo del captive portal. Riprova."
+
+#: client/components/status/status.js:743
+msgid "CP_LOGOUT_FAILED"
+msgstr "Hai effettuato la disconnessione dal sito, ma la sessione Wi-Fi potrebbe essere ancora attiva."

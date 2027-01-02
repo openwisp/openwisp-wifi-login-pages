@@ -787,3 +787,21 @@ msgstr "Controla cuánto tiempo y datos has usado"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Los límites de uso se restablecen en"
+
+#: client/utils/submit-portal-form.js:17
+msgid "CP_MIXED_CONTENT"
+msgstr "Esta página segura no puede enviar un formulario por HTTP. Pide al administrador de la red que habilite HTTPS."
+
+#: client/utils/submit-portal-form.js:11
+#: client/utils/submit-portal-form.js:14
+msgid "CP_INVALID_URL"
+msgstr "La dirección del portal cautivo no es válida. Contacta con el administrador de la red."
+
+#: client/utils/submit-portal-form.js:5
+#: client/utils/submit-portal-form.js:24
+msgid "CP_SUBMIT_FAILED"
+msgstr "No se pudo enviar el formulario del portal cautivo. Inténtalo de nuevo."
+
+#: client/components/status/status.js:743
+msgid "CP_LOGOUT_FAILED"
+msgstr "Has cerrado la sesión en este sitio, pero tu sesión de Wi-Fi podría seguir activa."

@@ -781,3 +781,21 @@ msgstr "Track how much time and data you've used"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "Usage limits reset in"
+
+#: client/utils/submit-portal-form.js:17
+msgid "CP_MIXED_CONTENT"
+msgstr "This secure page cannot submit a form over HTTP. Ask the network administrator to enable HTTPS."
+
+#: client/utils/submit-portal-form.js:11
+#: client/utils/submit-portal-form.js:14
+msgid "CP_INVALID_URL"
+msgstr "The captive portal address is invalid. Contact the network administrator."
+
+#: client/utils/submit-portal-form.js:5
+#: client/utils/submit-portal-form.js:24
+msgid "CP_SUBMIT_FAILED"
+msgstr "Could not submit the captive portal form. Please try again."
+
+#: client/components/status/status.js:743
+msgid "CP_LOGOUT_FAILED"
+msgstr "You signed out of this site, but your Wi-Fi session may still be active."

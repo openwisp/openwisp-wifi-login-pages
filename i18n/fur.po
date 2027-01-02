@@ -782,3 +782,21 @@ msgstr "Controle trop timp e dâts che tu âs doprât"
 #: client/components/status/status.js:1550
 msgid "USAGE_LIMITS_RESET_IN"
 msgstr "I limits dal ûs si azerin tra"
+
+#: client/utils/submit-portal-form.js:17
+msgid "CP_MIXED_CONTENT"
+msgstr "Cheste pagjine sigure no pues inviâ un formulari vie HTTP. Domande al aministradôr de rêt di ativâ HTTPS."
+
+#: client/utils/submit-portal-form.js:11
+#: client/utils/submit-portal-form.js:14
+msgid "CP_INVALID_URL"
+msgstr "La direzion dal portâl di acès no je valide. Contate l’aministradôr de rêt."
+
+#: client/utils/submit-portal-form.js:5
+#: client/utils/submit-portal-form.js:24
+msgid "CP_SUBMIT_FAILED"
+msgstr "Impussibil inviâ il formulari dal portâl di acès. Torne a provâ."
+
+#: client/components/status/status.js:743
+msgid "CP_LOGOUT_FAILED"
+msgstr "Tu sês jessût di chest sît, ma la session Wi-Fi e podarès jessi ancjemò ative."

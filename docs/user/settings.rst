@@ -11,6 +11,14 @@ below.
 Captive Portal Settings
 -----------------------
 
+If WiFi Login Pages runs over HTTPS, use HTTPS for both the login and
+logout form actions. WiFi Login Pages blocks submissions to HTTP addresses
+to protect user credentials and session data.
+
+If a user signs out and the logout form cannot be submitted, WiFi Login
+Pages signs the user out locally and warns that the Wi-Fi session may
+still be active.
+
 .. _wlp_captive_portal_login_form:
 
 ``captive_portal_login_form``
